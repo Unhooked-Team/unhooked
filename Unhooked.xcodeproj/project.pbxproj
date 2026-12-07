@@ -171,6 +171,7 @@
 				DEVELOPMENT_TEAM = 6CTG9L62HA;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Unhooked;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Lets you make Instagram video calls and take photos and videos to post or send.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Lets you talk in Instagram calls and record sound for videos and voice messages.";
@@ -201,6 +202,7 @@
 				DEVELOPMENT_TEAM = 6CTG9L62HA;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Unhooked;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Lets you make Instagram video calls and take photos and videos to post or send.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Lets you talk in Instagram calls and record sound for videos and voice messages.";

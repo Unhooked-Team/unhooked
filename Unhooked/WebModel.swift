@@ -30,13 +30,21 @@ final class WebModel: ObservableObject {
     @Published var barInstalled = false
     let bar = BarState()
     /// A window Instagram opened for itself (a call). Shown on top of everything until it closes.
-    @Published var popup: WKWebView?
+    @Published var popup: WKWebView? {
+        didSet {
+            if popup !== oldValue { callHidden = false }
+        }
+    }
+    /// The call goes on, but its screen is put away so the rest of the app can be used meanwhile.
+    @Published var callHidden = false
     /// True while the keyboard is up. The page then ends at the keyboard and the bottom bar steps aside.
     @Published var keyboardUp = false
     /// The bar is drawn over the page for a moment, and the page already runs to the bottom of the
     /// screen underneath it: on the way into a chat, until the chat is drawn.
     @Published var barOverPage = false
     private var keyboardWatcher: KeyboardWatcher?
+    /// Which swipe back is in use: the system's (Settings > Lab, "iPhone's own swipe back") or the app's own. The web view is set up differently for each, so this changes only when Settings closes.
+    @Published var systemSwipe = RuleStore.shared.smoothSwipe && RuleStore.shared.systemSwipe
     /// The chat that is open, by Instagram's number for it. nil when no chat is open.
     @Published var chatThread: String?
     /// The call button in a chat was tapped: ask "audio or video" before ringing anyone.
@@ -155,6 +163,28 @@ final class WebModel: ObservableObject {
         calls.dial(thread: thread, video: video)
     }
 
+    #if DEBUG
+    /// Testing aid for "everything went grey": every so often the page is asked what it shows. An
+    /// empty page, a page that does not answer, or an odd size goes into the phone's log.
+    func watchPage() {
+        guard let webView else { return }
+        let frame = webView.frame
+        var answered = false
+        let ask = "(document.body ? document.body.innerText.length : -1) + ' chars, ' + document.querySelectorAll('*').length + ' elements, ' + location.pathname + ', page ' + innerWidth + 'x' + innerHeight"
+        webView.evaluateJavaScript(ask) { result, error in
+            answered = true
+            let text = (result as? String) ?? "error \(error?.localizedDescription ?? "?")"
+            let chars = Int(text.prefix(while: { $0.isNumber || $0 == "-" })) ?? -1
+            if chars < 15 || frame.height < 200 {
+                PerfLog.write("PAGE LOOKS EMPTY: \(text), web view \(Int(frame.width))x\(Int(frame.height))")
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            if !answered { PerfLog.write("PAGE DID NOT ANSWER in 4 s, web view \(Int(frame.width))x\(Int(frame.height))") }
+        }
+    }
+    #endif
+
     /// The call window was closed with the close button.
     func closeCallWindow() {
         guard popup != nil else { return }
@@ -203,6 +233,17 @@ final class WebModel: ObservableObject {
         guard settingsEdits != appliedEdits else { return }
         appliedEdits = settingsEdits
         RuleStore.shared.refresh()
+        // The other kind of swipe back needs the web view set up anew, which starts the page afresh.
+        let wantsSystemSwipe = RuleStore.shared.smoothSwipe && RuleStore.shared.systemSwipe
+        if wantsSystemSwipe != systemSwipe {
+            needsFloatingGear = RuleStore.shared.bareMode
+            barVisible = false
+            barInstalled = false
+            barOverPage = false
+            chatThread = nil
+            systemSwipe = wantsSystemSwipe
+            return
+        }
         swipeBack?.setEnabled(RuleStore.shared.smoothSwipe)
         readout?.setEnabled(RuleStore.shared.scrollReadout)
         guard let webView else { return }

@@ -14,6 +14,56 @@ struct CallPeer: Equatable {
     var picture: URL?
 }
 
+/// Unhooked's own row of call buttons. It lies over Instagram's call page, whose own row (small and
+/// made for a mouse) is see-through underneath, and presses Instagram's buttons.
+struct CallBar: View {
+    let page: CallPage
+    let press: (String) -> Void
+    let end: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if page.hasVideo {
+                item(icon: page.video == true ? "video.fill" : "video.slash.fill", lit: page.video != true,
+                     label: page.video == true ? "Camera off" : "Camera on") { press("video") }
+            }
+            if page.hasMic {
+                item(icon: page.mic == false ? "mic.slash.fill" : "mic.fill", lit: page.mic == false,
+                     label: page.mic == false ? "Unmute" : "Mute") { press("mic") }
+            }
+            if page.hasSpeaker {
+                item(icon: page.speaker ? "speaker.wave.2.fill" : "speaker.fill", lit: page.speaker,
+                     label: page.speaker ? "Speaker off" : "Speaker on") { press("speaker") }
+            }
+            Button(action: end) {
+                Image(systemName: "phone.down.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 60, height: 60)
+                    .background(Color.red, in: Circle())
+                    .frame(maxWidth: .infinity)
+            }
+            .accessibilityLabel("End")
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .background(Color(white: 0.16), in: Capsule())
+    }
+
+    /// `lit`: switched off or muted, shown as a white disc.
+    private func item(icon: String, lit: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(lit ? Color.black : Color.white)
+                .frame(width: 52, height: 52)
+                .background(lit ? Color.white : Color.white.opacity(0.14), in: Circle())
+                .frame(maxWidth: .infinity)
+        }
+        .accessibilityLabel(label)
+    }
+}
+
 /// What Instagram's call window offers right now, as far as its buttons could be recognised.
 struct CallPage: Equatable {
     /// A "Start call" or "Join" button is waiting to be pressed.
@@ -24,6 +74,12 @@ struct CallPage: Equatable {
     var hasMic = false
     /// true: microphone live. false: muted. nil: could not tell.
     var mic: Bool?
+    /// There is a camera button, and whether the camera is on (nil: could not tell).
+    var hasVideo = false
+    var video: Bool?
+    /// The sound can be switched between the loudspeaker and the ear, and whether it is the loudspeaker.
+    var hasSpeaker = false
+    var speaker = true
     /// How many moving pictures the page shows. 0 in an audio call.
     var videos = 0
     /// A short line from Instagram's page, such as "Calling..." or the call time. Empty when none was found.
@@ -233,7 +289,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
     }
 
     /// A button on Unhooked's call screen: press the matching button on Instagram's call page.
-    /// `what` is "start", "end" or "mic".
+    /// `what` is "start", "end", "mic" or "video".
     func press(_ what: String) {
         model?.popup?.evaluateJavaScript("window.__unhookedCall ? window.__unhookedCall('\(what)') : false")
     }
@@ -247,6 +303,10 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.canEnd = body["canEnd"] as? Bool ?? false
             page.hasMic = body["hasMic"] as? Bool ?? false
             page.mic = body["mic"] as? Bool
+            page.hasVideo = body["hasVideo"] as? Bool ?? false
+            page.video = body["video"] as? Bool
+            page.hasSpeaker = body["hasSpeaker"] as? Bool ?? false
+            page.speaker = body["speaker"] as? Bool ?? true
             page.videos = body["videos"] as? Int ?? 0
             page.status = body["status"] as? String ?? ""
             if model?.callPage != page { model?.callPage = page }
@@ -543,9 +603,12 @@ extension CallDesk {
       function kind(b) {
         var s = (b.label || b.text).toLowerCase();
         if (!s) return null;
+        // "Your video, microphone on" is your own picture, not a button for the microphone.
+        if (/^your video/.test(s) || /^to enable/.test(s)) return null;
         if (/\\b(end call|hang ?up|leave call|leave|end)\\b/.test(s)) return 'end';
         if (/^(start call|join call|join|start|call now)$/.test(s)) return 'start';
         if (/microphone|\\bmic\\b|\\bmute\\b|\\bunmute\\b/.test(s)) return 'mic';
+        if (/\\bvideo\\b|camera/.test(s)) return 'video';
         return null;
       }
       function isOn(b) {
@@ -579,9 +642,38 @@ extension CallDesk {
         return '';
       }
 
+      // Instagram's call page is made for a computer screen. Two things are put right for a phone.
+      // (Names as read from a real call on 7 Dec 2026, see call-page.jsonl.)
+      function tidy() {
+        // Your own picture is 34 by 60 points up in the corner. It is shown about three times as
+        // big, growing down and to the left from where it sits, so nothing else moves.
+        var mine = document.querySelector('button[aria-label^="Your video"]');
+        if (mine) {
+          // (The picture itself, not the box around it: that one also holds an arrow, which grew along.)
+          var box = mine;
+          if (box.style.transform !== 'scale(2.8)') {
+            box.style.transformOrigin = 'top right';
+            box.style.transform = 'scale(2.8)';
+            box.style.zIndex = '5';
+          }
+        }
+        // "Enter Full Screen" does nothing useful on a phone, and Unhooked's close button sits there.
+        var full = document.querySelector('[aria-label="Enter Full Screen"]');
+        if (full && full.style.display !== 'none') full.style.display = 'none';
+        // The gear opens a panel made for a computer (which microphone, keyboard shortcuts).
+        var gear = document.querySelector('[aria-label="Settings"]');
+        if (gear && gear.style.display !== 'none') gear.style.display = 'none';
+        // No pinching the page smaller or bigger: this is a call screen, not a page to zoom.
+        var port = document.querySelector('meta[name="viewport"]');
+        if (port && !/user-scalable/.test(port.getAttribute('content') || '')) {
+          port.setAttribute('content', (port.getAttribute('content') || 'width=device-width') + ', user-scalable=no');
+        }
+      }
+
       var found = {};
       var last = '', lastDump = '';
       function read() {
+        try { tidy(); } catch (e) {}
         var list = buttons();
         found = {};
         for (var i = 0; i < list.length; i++) {
@@ -595,8 +687,28 @@ extension CallDesk {
           if (all[j].videoWidth > 0 && r.width > 60 && r.height > 60) videos++;
         }
         var texts = shortTexts(60);
+        if (found.end) findOuts();
+        sendOut();
         var state = { type: 'callState', canStart: !!found.start && !found.end, canEnd: !!found.end,
-                      hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null, videos: videos, status: statusLine(texts) };
+                      hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
+                      hasVideo: !!found.video, video: found.video ? isOn(found.video) : null,
+                      hasSpeaker: !!outs, speaker: outWant !== 'receiver',
+                      videos: videos, status: statusLine(texts) };
+        // The call is on: Unhooked shows its own row of buttons at the bottom, which press these.
+        // Instagram's own row is made see-through (not removed: it still has to be found and pressed).
+        if (found.end && !window.__unhookedOutputs && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          window.__unhookedOutputs = true;
+          navigator.mediaDevices.enumerateDevices().then(function (list) {
+            var names = [];
+            for (var i = 0; i < list.length; i++) names.push(list[i].kind + ' | ' + list[i].label);
+            send({ type: 'callDump', json: JSON.stringify({ devices: names, setSinkId: typeof HTMLMediaElement.prototype.setSinkId, selectAudioOutput: typeof navigator.mediaDevices.selectAudioOutput }) });
+          }, function () {});
+        }
+        if (found.end) {
+          ['end', 'mic', 'video'].forEach(function (k) { if (found[k] && found[k].el.style.opacity !== '0') found[k].el.style.opacity = '0'; });
+          var more = document.querySelector('[aria-label="More call controls"]');
+          if (more && more.style.opacity !== '0') more.style.opacity = '0';
+        }
         var key = JSON.stringify(state);
         if (key !== last) { last = key; send(state); }
         if (RECORD) {
@@ -611,7 +723,37 @@ extension CallDesk {
         }
       }
 
+      // Sound from the loudspeaker or from the small one at the ear: the page's players are sent to
+      // the one wanted. (The iPhone names them "Speaker" and "Receiver", read from a real call.)
+      var outs = null, outWant = '';
+      function findOuts() {
+        if (outs || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices || !HTMLMediaElement.prototype.setSinkId) return;
+        navigator.mediaDevices.enumerateDevices().then(function (list) {
+          var o = {};
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].kind !== 'audiooutput') continue;
+            if (/^speaker$/i.test(list[i].label)) o.speaker = list[i].deviceId;
+            if (/^receiver$/i.test(list[i].label)) o.receiver = list[i].deviceId;
+          }
+          if (o.speaker && o.receiver) outs = o;
+        }, function () {});
+      }
+      function sendOut() {
+        if (!outs || !outWant) return;
+        var players = document.querySelectorAll('audio, video');
+        for (var i = 0; i < players.length; i++) {
+          if (!players[i].setSinkId || players[i].sinkId === outs[outWant]) continue;
+          try { players[i].setSinkId(outs[outWant]).catch(function () {}); } catch (e) {}
+        }
+      }
       window.__unhookedCall = function (what) {
+        if (what === 'speaker') {
+          if (!outs) return false;
+          outWant = outWant === 'receiver' ? 'speaker' : 'receiver';
+          sendOut();
+          setTimeout(read, 100);
+          return true;
+        }
         read();
         var b = found[what];
         if (!b) return false;
@@ -636,7 +778,7 @@ extension CallDesk {
         if (need > window.innerWidth + 12) {
           var meta = document.querySelector('meta[name="viewport"]');
           if (!meta) { meta = document.createElement('meta'); meta.setAttribute('name', 'viewport'); document.head.appendChild(meta); }
-          meta.setAttribute('content', 'width=' + need);
+          meta.setAttribute('content', 'width=' + need + ', user-scalable=no');
           fits++;
         }
       }
@@ -706,7 +848,7 @@ struct CallMenu: View {
 struct CallScreen: View {
     let peer: CallPeer
     let page: CallPage
-    let mic: () -> Void
+    let press: (String) -> Void
     let end: () -> Void
 
     var body: some View {
@@ -732,17 +874,15 @@ struct CallScreen: View {
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.7))
                 Spacer()
-                HStack(spacing: 56) {
-                    if page.canEnd, page.hasMic {
-                        round(icon: page.mic == false ? "mic.slash.fill" : "mic.fill",
-                              back: page.mic == false ? Color.white : Color.white.opacity(0.18),
-                              front: page.mic == false ? Color.black : Color.white,
-                              label: page.mic == false ? "Unmute" : "Mute", action: mic)
-                    }
-                    round(icon: "phone.down.fill", back: .red, front: .white,
-                          label: page.canEnd ? "End" : "Cancel", action: end)
+                if page.canEnd {
+                    // The same row of buttons as over Instagram's page: camera, microphone, speaker, end.
+                    CallBar(page: page, press: press, end: end)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 6)
+                } else {
+                    round(icon: "phone.down.fill", back: .red, front: .white, label: "Cancel", action: end)
+                        .padding(.bottom, 56)
                 }
-                .padding(.bottom, 56)
             }
         }
     }

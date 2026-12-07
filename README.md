@@ -47,7 +47,7 @@ These show Unhooked's own screens. Pictures of Instagram itself are left out on 
 
 | Command | What it checks |
 |---|---|
-| `node tests/guard-test.js` | The page script against the rules, 84 cases, no simulator needed |
+| `node tests/guard-test.js` | The page script against the rules, 91 cases, no simulator needed |
 | `sh tests/ui/run.sh` | Real taps, pulls and swipes in the simulator "iPhone 17". Most tests use small stand-in pages (`tests/ui/pages`). A few open the real site and need a simulator that is logged in. |
 | `tests/probes/` | Debug scripts that read the shape of Instagram's pages in the simulator. Used when Instagram changes something. |
 

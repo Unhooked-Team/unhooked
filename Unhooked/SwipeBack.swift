@@ -10,21 +10,364 @@ final class WebContainerView: UIView {
     /// Fills the room behind the keyboard, below the page, with the page's colour. The keyboard is a
     /// little see-through, and without this the bottom bar would shimmer through it in a chat.
     let filler = UIView()
-    /// The page's bottom edge: on the keyboard while there is one, on this view's own bottom edge otherwise.
-    private var toKeyboard: NSLayoutConstraint!
-    private var toBottom: NSLayoutConstraint!
+    // MARK: The keyboard
+    //
+    // The page ends where the keyboard begins. The web view itself is told nothing about the keyboard
+    // (see `ignoreKeyboard`): left to itself it makes room inside the page and slides the whole page
+    // up, which is right for a web view that lies under the keyboard and wrong for one that ends above it.
+    //
+    // Without a keyboard the page ends where this view ends (`toBottom`). With one about, the page has
+    // a height of its own (`toHeight`), set in one of three ways:
+    //   - the keyboard is up, or under a finger that drags it down: the height follows the system's
+    //     keyboard guide, frame by frame (`layoutSubviews`);
+    //   - the keyboard comes up or goes down by itself in a chat that stands at its newest message:
+    //     `glide`, the messages and the box move in the keyboard's own animation;
+    //   - it comes or goes anywhere else: `follow`, the page's edge travels with it frame by frame.
 
-    /// While a keyboard is on screen (or on its way in or out) the page ends where the keyboard begins,
-    /// and follows it. The rest of the time it is tied to this view and to nothing else, so that a
-    /// keyboard that has gone can never leave the page short.
+    private var toBottom: NSLayoutConstraint!
+    private var toHeight: NSLayoutConstraint!
+    /// Sits on the top edge of the system's keyboard guide. It is there so that this view is laid out
+    /// anew whenever the guide moves.
+    private let guideMark = UIView()
+    /// A keyboard is up (or under a finger), and the page's height is the guide's.
+    private var tracksGuide = false
+    /// A view nobody sees. It is moved with the keyboard's own timing, so where it is at any moment
+    /// tells how far the keyboard has come.
+    private var paceLink: CADisplayLink?
+    private var paceRound = 0
+    /// Lies over the page below its top part while the messages glide (see `glide`).
+    private var curtain: UIView?
+    /// Where the page as a whole stood when a glide began. It is kept there while the glide lasts.
+    private var pinned = CGPoint.zero
+
+    /// What the page said about the box being typed in, at the moment it was tapped (see "typing" in
+    /// GuardScript): where the list of messages begins, where the strip with the box ends, how tall
+    /// the page was, and whether the list stood at its end.
+    struct Typing {
+        let listTop: CGFloat
+        let stripBottom: CGFloat
+        let pageHeight: CGFloat
+        let atEnd: Bool
+        let at: Date
+        /// How long the list is and how tall the strip: changes when the chat does (the page says so).
+        var sig = ""
+        /// The list is filled from the bottom up: it keeps its distance to its end when the page
+        /// gets shorter or taller, so its messages move with the box wherever it is scrolled to.
+        var upside = false
+    }
+    var typing: Typing?
+
+    /// The chat as it stood before the keyboard came up: a picture, shown again above the messages
+    /// while they glide back down, so that the older ones are there at once and not a moment later.
+    /// Only right while the chat has not changed since (`sig`).
+    private struct Kept {
+        let picture: UIView
+        let sig: String
+        let listTop: CGFloat
+        let height: CGFloat
+        let at: Date
+    }
+    private var kept: Kept?
+    private var usedKept = false
+
+    /// How tall the page may be with the keyboard where the guide says it is.
+    private var guideHeight: CGFloat {
+        min(bounds.height, max(1, keyboardLayoutGuide.layoutFrame.minY))
+    }
+
+    /// A keyboard that is simply there (`true`) or simply gone. One that is on its way goes through `keyboardMoves`.
     func followKeyboard(_ follow: Bool) {
-        guard toKeyboard.isActive != follow else { return }
-        if follow {
+        paceRound += 1
+        dropCurtain()
+        arrive(up: follow)
+    }
+
+    /// The keyboard has stopped moving. Should the page not be where the keyboard is, it is put there.
+    func keyboardRests() {
+        guard tracksGuide, paceLink == nil, curtain == nil else { return }
+        UIView.performWithoutAnimation {
+            toHeight.constant = guideHeight
+            layoutIfNeeded()
+        }
+    }
+
+    /// The keyboard is coming up or going down by itself (not under a finger). `inset` is how much of
+    /// this view it covers once it has arrived, `duration` and `curve` are the keyboard's own.
+    ///
+    /// The web view cannot be made to move like an app's own screen: when its size changes, the page
+    /// lays itself out anew a few frames later, never in step.
+    ///
+    /// In a chat that stands at its newest message (`glide`): the page is given its final height at
+    /// once, and a picture of how it looked lies over it from the top of the list down. The picture
+    /// slides with the keyboard, in the keyboard's own animation and so exactly in step: the messages
+    /// and the box ride on the keyboard, the top of the page stays where it is. When the keyboard has
+    /// arrived the picture comes off, and the page underneath looks the same.
+    ///
+    /// Everything else (`follow`): the page's bottom edge travels with the keyboard frame by frame
+    /// and the page lays itself out as fast as it can. The top stays put, what is at the bottom lags.
+    func keyboardMoves(to inset: CGFloat, duration: TimeInterval, curve: UInt) {
+        let started = CACurrentMediaTime()
+        let from = webView.frame.height
+        let to = max(1, bounds.height - inset)
+        paceRound += 1
+        let round = paceRound
+        stopPace()
+        dropCurtain()
+        guard duration > 0.05, abs(from - to) > 1, window != nil else {
+            arrive(up: inset > 0)
+            return
+        }
+        let options = UIView.AnimationOptions(rawValue: curve << 16)
+        // The messages glide with the keyboard under a picture where that fits (a chat). Elsewhere
+        // the page takes its final height in one step. (Making the page smaller frame by frame was
+        // tried and is always slow for Instagram's page.)
+        let why = typing.map { whyNoGlide($0, from: from, to: to) ?? "" } ?? "the page said nothing about the box"
+        if why.isEmpty, let typing, let picture = webView.snapshotView(afterScreenUpdates: false) {
+            glide(picture, listTop: typing.listTop, from: from, to: to, up: inset > 0, duration: duration, options: options, round: round)
+            let full = max(from, to)
+            let odd = abs(typing.pageHeight - full) >= 2 ? String(format: ", page was %.0f at the tap, is %.0f", typing.pageHeight, full) : ""
+            perfBegan(started, "glide", odd + (usedKept ? ", kept picture" : ""), inset: inset, duration: duration)
+            return
+        }
+        perfBegan(started, "once", ", no glide: " + why, inset: inset, duration: duration)
+        once(to: to, up: inset > 0, duration: duration, round: round)
+    }
+
+    /// Is this the case the picture is right for? The box sits at the bottom of the page with a list
+    /// above it, and the list stands at its end, so that the newest messages stay just above the box.
+    /// Coming up, what the page said must be fresh (the box was just tapped) and the page script sees
+    /// to it that the list stands at its end again afterwards. Going down, the list is asked directly.
+    /// In one step: the page takes its final height now, not animated, and is held where it stands
+    /// while the keyboard moves, exactly as under the picture of a glide. (Changed inside the
+    /// keyboard's own animation and left to itself, the whole page is slid down and rides back up.)
+    private func once(to: CGFloat, up: Bool, duration: TimeInterval, round: Int) {
+        hold(height: to)
+        pinned = webView.scrollView.contentOffset
+        let link = CADisplayLink(target: self, selector: #selector(pinStep))
+        link.add(to: .main, forMode: .common)
+        paceLink = link
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            guard self.paceRound == round else { return }
+            self.pinStep()
+            self.arrive(up: up)
+        }
+    }
+
+    /// nil when it is, and otherwise what stands in the way (for the log).
+    private func whyNoGlide(_ typing: Typing, from: CGFloat, to: CGFloat) -> String? {
+        // (The page's height at the tap may differ from now: a bar came or went, or the box was tapped
+        // again with the keyboard up. The list still begins where it began, and that is all that is used.)
+        if typing.listTop < 0 { return "no list found above the box" }
+        if typing.listTop >= min(from, to) * 0.6 { return "list begins too low" }
+        if typing.stripBottom <= typing.pageHeight - 70 { return "box is not at the bottom" }
+        if abs(from - to) <= 100 { return "small move" }
+        if !webView.transform.isIdentity { return "page is being swiped" }
+        if to < from {
+            if !typing.atEnd && !typing.upside { return "list not at its end" }
+            if Date().timeIntervalSince(typing.at) >= 1.5 { return "box was tapped a while ago" }
+            return nil
+        }
+        return typing.upside || listStandsAtEnd(top: typing.listTop) ? nil : "list not at its end"
+    }
+
+    /// The list of messages scrolls by itself, inside the page. Is it at its end?
+    private func listStandsAtEnd(top: CGFloat) -> Bool {
+        var list: UIScrollView?
+        func visit(_ view: UIView, depth: Int) {
+            guard depth < 14, list == nil else { return }
+            for inner in view.subviews {
+                if let scroller = inner as? UIScrollView, scroller !== webView.scrollView,
+                   scroller.bounds.width >= bounds.width * 0.8, scroller.bounds.height > 80,
+                   let place = scroller.superview?.convert(scroller.frame, to: webView), abs(place.minY - top) < 3 {
+                    list = scroller
+                    return
+                }
+                visit(inner, depth: depth + 1)
+            }
+        }
+        visit(webView.scrollView, depth: 0)
+        guard let list else { return false }
+        return list.contentOffset.y + list.bounds.height >= list.contentSize.height - 4
+    }
+
+    private func glide(_ picture: UIView, listTop: CGFloat, from: CGFloat, to: CGFloat, up: Bool,
+                       duration: TimeInterval, options: UIView.AnimationOptions, round: Int) {
+        let color = webView.underPageBackgroundColor ?? .systemBackground
+        let curtain = UIView(frame: CGRect(x: 0, y: listTop, width: bounds.width, height: max(0, bounds.height - listTop)))
+        // Going down, older messages come into sight at the top of the list. They are the page's own,
+        // underneath, and it needs a few frames to lay itself out. Until then a veil in the page's colour.
+        let veil = UIView(frame: curtain.bounds)
+        // Better than a veil: the picture from when the keyboard came up has those older messages in
+        // it already. It is used if the chat is as it was then.
+        var before: UIView?
+        if !up, let kept, !kept.sig.isEmpty, kept.sig == typing?.sig, abs(kept.height - to) < 1,
+           abs(kept.listTop - listTop) < 1, abs(kept.picture.bounds.width - bounds.width) < 1,
+           Date().timeIntervalSince(kept.at) < 600 {
+            before = kept.picture
+        }
+        kept = nil
+        usedKept = before != nil
+        let sig = typing?.sig ?? ""
+        // The picture from the top of the list down, cut off above it: this is what slides.
+        let sheet = UIView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: max(0, picture.bounds.height - listTop)))
+        // All of this at once and not animated: the keyboard's notice arrives inside the keyboard's
+        // own animation, and anything changed there would be animated along from where it was.
+        UIView.performWithoutAnimation {
+            curtain.clipsToBounds = true
+            curtain.isUserInteractionEnabled = false
+            // Coming up, the picture leaves room below it for the keyboard. The page's colour shows there.
+            curtain.backgroundColor = up ? color : .clear
+            veil.backgroundColor = color
+            veil.isHidden = up || before != nil
+            sheet.clipsToBounds = true
+            picture.frame.origin = CGPoint(x: 0, y: -listTop)
+            sheet.addSubview(picture)
+            curtain.addSubview(veil)
+            if let before {
+                before.alpha = 1
+                // It starts as far up as the page is short, and comes down with the rest: one list.
+                before.frame.origin = CGPoint(x: 0, y: -listTop - (to - from))
+                curtain.addSubview(before)
+            }
+            curtain.addSubview(sheet)
+            curtain.transform = webView.transform
+            insertSubview(curtain, aboveSubview: webView)
+            self.curtain = curtain
+            hold(height: to)
+        }
+        #if DEBUG
+        DebugLog.write("keyboard: messages glide \(up ? "up" : "down") \(Int(abs(from - to))) under a picture, list begins at \(Int(listTop))")
+        #endif
+        // The page as a whole must not move meanwhile. (A web view that suddenly ends above the box
+        // being typed in slides the page up to bring the box back, before the page has laid itself out.)
+        pinned = webView.scrollView.contentOffset
+        let link = CADisplayLink(target: self, selector: #selector(pinStep))
+        link.add(to: .main, forMode: .common)
+        paceLink = link
+        let older = before
+        UIView.animate(withDuration: duration, delay: 0, options: options) {
+            sheet.frame.origin.y = to - from
+            older?.frame.origin.y = -listTop
+        } completion: { _ in
+            guard self.paceRound == round else { return }
+            self.pinStep()
+            self.arrive(up: up)
+            // Faded, not lifted: should the page underneath differ after all, it shows less.
+            UIView.animate(withDuration: 0.1) {
+                curtain.alpha = 0
+            } completion: { _ in
+                curtain.removeFromSuperview()
+                if self.curtain === curtain { self.curtain = nil }
+                if up, !sig.isEmpty, self.paceRound == round {
+                    picture.removeFromSuperview()
+                    self.kept = Kept(picture: picture, sig: sig, listTop: listTop, height: from, at: Date())
+                }
+            }
+        }
+        if !up {
+            UIView.animate(withDuration: 0.12, delay: 0.1, options: []) { veil.alpha = 0 }
+        }
+    }
+
+    // For keyboard-perf.log (see PerfLog). Debug builds only write it.
+    private var perfPath = ""
+    private var perfText = ""
+    private var perfStart = 0.0
+    private var perfLast = 0.0
+    private var perfFrames = 0
+    private var perfWorst = 0.0
+    private var perfSlow = 0
+
+    private func perfBegan(_ started: CFTimeInterval, _ path: String, _ note: String, inset: CGFloat, duration: TimeInterval) {
+        let now = CACurrentMediaTime()
+        perfPath = path
+        perfText = String(format: "%@ %@, page %.0f, keyboard %.0f ms, set up in %.1f ms",
+                          inset > 0 ? "up" : "down", path, webView.frame.height, duration * 1000, (now - started) * 1000)
+            + note
+        perfStart = now
+        perfLast = 0
+        perfFrames = 0
+        perfWorst = 0
+        perfSlow = 0
+    }
+
+    private func perfFrame() {
+        let now = CACurrentMediaTime()
+        if perfLast > 0 {
+            let gap = (now - perfLast) * 1000
+            perfWorst = max(perfWorst, gap)
+            if gap > 25 { perfSlow += 1 }
+        }
+        perfLast = now
+        perfFrames += 1
+    }
+
+    private func perfEnded() {
+        guard !perfPath.isEmpty else { return }
+        perfPath = ""
+        #if DEBUG
+        PerfLog.write(String(format: "%@ | %d frames in %.0f ms, longest wait %.0f ms, %d waits over 25 ms",
+                             perfText, perfFrames, (CACurrentMediaTime() - perfStart) * 1000, perfWorst, perfSlow))
+        #endif
+    }
+
+    @objc private func pinStep() {
+        perfFrame()
+        let scroll = webView.scrollView
+        guard scroll.contentOffset != pinned else { return }
+        for key in scroll.layer.animationKeys() ?? [] where key.hasPrefix("bounds") { scroll.layer.removeAnimation(forKey: key) }
+        scroll.setContentOffset(pinned, animated: false)
+    }
+
+    private func stopPace() {
+        paceLink?.invalidate()
+        paceLink = nil
+    }
+
+    /// The app's own swipe back slides the page sideways, with everything that belongs to it.
+    func slide(to x: CGFloat) {
+        let transform = CGAffineTransform(translationX: x, y: 0)
+        webView.transform = transform
+        filler.transform = transform
+        curtain?.transform = transform
+    }
+
+    /// Takes the picture off the page at once (the keyboard changes its mind).
+    func dropCurtain() {
+        guard let curtain else { return }
+        curtain.subviews.forEach { $0.layer.removeAllAnimations() }
+        curtain.layer.removeAllAnimations()
+        curtain.removeFromSuperview()
+        self.curtain = nil
+    }
+
+    /// The page gets exactly this height, now, in one step.
+    private func hold(height: CGFloat) {
+        UIView.performWithoutAnimation {
+            tracksGuide = false
             toBottom.isActive = false
-            toKeyboard.isActive = true
-        } else {
-            toKeyboard.isActive = false
-            toBottom.isActive = true
+            toHeight.constant = height
+            toHeight.isActive = true
+            layoutIfNeeded()
+        }
+    }
+
+    /// The keyboard has arrived. Up: from here on the page's height is the keyboard guide's, so that a
+    /// finger dragging the keyboard down takes the page along. Gone: the page ends where this view ends.
+    private func arrive(up: Bool) {
+        perfEnded()
+        stopPace()
+        UIView.performWithoutAnimation {
+            if up {
+                toBottom.isActive = false
+                toHeight.constant = guideHeight
+                toHeight.isActive = true
+            } else {
+                toHeight.isActive = false
+                toBottom.isActive = true
+            }
+            tracksGuide = up
+            layoutIfNeeded()
         }
     }
 
@@ -37,22 +380,34 @@ final class WebContainerView: UIView {
             view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(view)
         }
-        // The page ends where the keyboard begins, and follows it: up when it comes, down with the
-        // finger when it is dragged away, down with it when it leaves. The system's keyboard guide
-        // does the following. Without a keyboard the page ends where this view ends.
         webView.translatesAutoresizingMaskIntoConstraints = false
         filler.translatesAutoresizingMaskIntoConstraints = false
         filler.isUserInteractionEnabled = false
+        guideMark.translatesAutoresizingMaskIntoConstraints = false
+        guideMark.isUserInteractionEnabled = false
+        guideMark.isHidden = true
+        addSubview(guideMark)
         addSubview(filler)
         addSubview(webView)
         keyboardLayoutGuide.usesBottomSafeArea = false
-        toKeyboard = webView.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
-        toKeyboard.priority = UILayoutPriority(999)
         toBottom = webView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        toHeight = webView.heightAnchor.constraint(equalToConstant: 1)
+        // While `toHeight` holds the page it may for a moment be taller than this view (the view itself
+        // changing size at the same time). These then give way without complaint.
+        let within = webView.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor)
+        within.priority = UILayoutPriority(998)
+        let fillerTop = filler.topAnchor.constraint(equalTo: webView.bottomAnchor)
+        fillerTop.priority = UILayoutPriority(998)
+        let markTop = guideMark.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+        markTop.priority = UILayoutPriority(998)
         NSLayoutConstraint.activate([
             toBottom,
-            webView.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),
-            filler.topAnchor.constraint(equalTo: webView.bottomAnchor),
+            within,
+            fillerTop,
+            markTop,
+            guideMark.leadingAnchor.constraint(equalTo: leadingAnchor),
+            guideMark.widthAnchor.constraint(equalToConstant: 1),
+            guideMark.heightAnchor.constraint(equalToConstant: 1),
             filler.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
             filler.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
             filler.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -72,6 +427,14 @@ final class WebContainerView: UIView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func layoutSubviews() {
+        // The keyboard is up or under a finger: the page ends where the keyboard guide says. Not while
+        // the keyboard moves by itself (`keyboardMoves` is in charge then), and not inside an animation:
+        // the guide jumps to where the keyboard is going before the keyboard's notice arrives, and the
+        // page must still be where it was when that notice is dealt with.
+        if tracksGuide, paceLink == nil, curtain == nil, UIView.inheritedAnimationDuration == 0 {
+            let height = guideHeight
+            if abs(toHeight.constant - height) > 0.25 { toHeight.constant = height }
+        }
         super.layoutSubviews()
         filler.backgroundColor = webView.underPageBackgroundColor ?? .systemBackground
     }
@@ -112,15 +475,24 @@ final class WebContainerView: UIView {
 /// The pictures are copies of what is already on screen, made by the system's compositor.
 /// That is instant and asks nothing of the web page, so it cannot hold up scrolling.
 @MainActor
-final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
+final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINavigationControllerDelegate {
     private weak var container: WebContainerView?
     private weak var model: WebModel?
     private let edgePan = UIScreenEdgePanGestureRecognizer()
+    /// Only with the system's swipe (see "The system's swipe" below): the navigation controller that
+    /// runs it, the page with the web view, and the page behind it that shows the picture.
+    private weak var navigation: UINavigationController?
+    private var livePage: UIViewController?
+    private var previousPage: PreviousPageController?
+    /// The system has started sliding the page for the swipe in progress.
+    private var systemSlideSeen = false
 
-    /// A page as it looked, and whether the bottom bar was showing under it.
+    /// A page as it looked, whether the bottom bar was showing under it, and which of the bar's
+    /// buttons belonged to it.
     private struct Picture {
         let view: UIView
         let withBar: Bool
+        let tab: BarState.Tab?
     }
     /// One picture per step forward since the page was loaded. nil where we have none.
     private var pictures: [Picture?] = []
@@ -132,15 +504,6 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
     private(set) var raisedBar = false
     /// Called when the picture comes off the page after a swipe back.
     var onUncover: (() -> Void)?
-    /// The keyboard was up when this swipe began. It stays until the swipe is decided: let go far
-    /// enough (or fast enough) and it goes down while the page slides off, call the swipe off and it
-    /// is still there and you are still typing.
-    ///
-    /// It cannot follow the finger. On the iPhone the keyboard is drawn by the system, outside the
-    /// app: the app can neither move it nor take a picture of it to move in its place (both tried,
-    /// 7 Dec 2026). Apps get the sliding keyboard from Apple's own page-to-page transition, which a
-    /// single web view showing both pages cannot use.
-    private var keyboardToDismiss = false
     private var isSwiping = false
     private var isCovering = false
     /// Count the swipes and the covers, so that a timer left over from an earlier one cannot act on a later one.
@@ -167,7 +530,11 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
 
     func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
-        edgePan.isEnabled = enabled
+        if let navigation {
+            navigation.interactivePopGestureRecognizer?.isEnabled = enabled
+        } else {
+            edgePan.isEnabled = enabled
+        }
         container?.webView.allowsBackForwardNavigationGestures = !enabled
         if !enabled { pictures.removeAll(); atLastTouch = nil }
     }
@@ -207,7 +574,9 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
     private func currentPicture() -> Picture? {
         guard let webView = container?.webView, webView.window != nil,
               let view = webView.snapshotView(afterScreenUpdates: false) else { return nil }
-        return Picture(view: view, withBar: model?.barVisible ?? false)
+        // The button the page itself last named. Not the one filled in: after a tap on the bar that is
+        // already the button of the page being gone to.
+        return Picture(view: view, withBar: model?.barVisible ?? false, tab: model?.bar.pageTab)
     }
 
     // MARK: The gesture
@@ -217,7 +586,13 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
         #if DEBUG
         if !webView.canGoBack { DebugLog.write("swipe back: nothing to go back to") }
         #endif
-        return webView.canGoBack
+        guard webView.canGoBack else { return false }
+        if let navigation {
+            // The system's swipe: one at a time, and only with both pages in place.
+            guard !isSwiping, navigation.viewControllers.count == 2 else { return false }
+            beginSystemSwipe()
+        }
+        return true
     }
 
     @objc private func handlePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
@@ -229,10 +604,13 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
         case .began:
             isSwiping = true
             swipeRound += 1
-            keyboardToDismiss = model?.keyboardUp == true
             #if DEBUG
-            DebugLog.write("swipe back began, keyboard \(keyboardToDismiss ? "up" : "down"), picture \(pictures.last.flatMap { $0 } == nil ? "none" : "yes")")
+            DebugLog.write("swipe back began, keyboard \(model?.keyboardUp == true ? "up" : "down"), picture \(pictures.last.flatMap { $0 } == nil ? "none" : "yes")")
             #endif
+            // Leaving a chat: the keyboard goes down the moment the swipe begins, whether the swipe
+            // goes through or not. (W tried it staying until the swipe was decided, and following the
+            // finger with the system's swipe, and found this the most dependable, 7 Dec 2026.)
+            sendKeyboardAway()
             shown = pictures.last ?? nil
             container.showPicture(shown?.view, withBar: shown?.withBar ?? false)
             container.underlay.backgroundColor = model?.topColor ?? model?.pageColor ?? .systemBackground
@@ -247,14 +625,7 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
         case .ended:
             let fast = gesture.velocity(in: container).x > 600
             if x > width * 0.4 || fast {
-                if keyboardToDismiss {
-                    // Decided: leaving. The keyboard goes down while the page slides off.
-                    keyboardToDismiss = false
-                    container.window?.endEditing(true)
-                    #if DEBUG
-                    DebugLog.write("swipe back let go: leaving, keyboard sent away")
-                    #endif
-                }
+                fillButtonOfPreviousPage()
                 UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
                     self.place(x: width, width: width)
                 } completion: { _ in
@@ -270,8 +641,7 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
 
     private func place(x: CGFloat, width: CGFloat) {
         guard let container else { return }
-        container.webView.transform = CGAffineTransform(translationX: x, y: 0)
-        container.filler.transform = container.webView.transform
+        container.slide(to: x)
         container.underlay.transform = CGAffineTransform(translationX: -width * 0.3 * (1 - x / width), y: 0)
         container.shade.alpha = 0.3 * (1 - x / width)
     }
@@ -289,8 +659,18 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
             container.showPicture(nil)
             self.shown = nil
             self.isSwiping = false
-            self.keyboardToDismiss = false
         }
+    }
+
+    /// The swipe is decided: back it goes. The bar fills in the button of the page being returned to
+    /// now, while the page is still sliding off, as in its picture. The page itself reports in later.
+    private func fillButtonOfPreviousPage() {
+        if let shown { model?.bar.wentBack(to: shown.tab) }
+    }
+
+    private func sendKeyboardAway() {
+        guard model?.keyboardUp == true else { return }
+        container?.window?.endEditing(true)
     }
 
     /// The live page has slid off. Put the picture on top, go back underneath it, and wait for the page to be ready.
@@ -299,8 +679,7 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
         container.shade.isHidden = true
         container.bringSubviewToFront(container.underlay)
         container.underlay.transform = .identity
-        container.webView.transform = .identity
-        container.filler.transform = .identity
+        container.slide(to: 0)
         isSwiping = false
         isCovering = true
         // Going back to a page that had the bottom bar: put the bar up now, not when the page reports in.
@@ -308,6 +687,7 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
             raisedBar = true
             model?.barVisible = true
         }
+        fillButtonOfPreviousPage()
         coverRound += 1
         let round = coverRound
         container.webView.goBack()
@@ -336,14 +716,151 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
             container.underlay.alpha = 1
             container.showPicture(nil)
             container.sendSubviewToBack(container.underlay)
+            self.previousPage?.show(nil, withBar: false, color: self.previousColor, size: container.bounds.size)
         }
+    }
+
+    // MARK: The system's swipe
+    //
+    // The second way to run the swipe back (Settings > Lab, "iPhone's own swipe back"): the web view
+    // sits in the top page of a navigation controller, the page behind it shows the picture of the
+    // previous page, and the system runs the swipe between the two, with its own look and feel.
+    //
+    // (It was first built so that the keyboard would slide off with a chat under the finger, which
+    // only the system's swipe can do. That worked, but W preferred the keyboard to go down the moment
+    // the swipe begins, 7 Dec 2026. The system only takes the keyboard along if it is still up when
+    // the swipe begins, so sending it away first is all it takes.)
+    //
+    // When a swipe goes through, the system has taken the top page away and the picture is showing.
+    // The top page is put back at once, with the same picture lying over it, and from there on
+    // everything is as with the app's own swipe: go back underneath, uncover when the page is drawn.
+
+    func attach(to container: WebContainerView, navigation: UINavigationController,
+                livePage: UIViewController, previousPage: PreviousPageController) {
+        self.container = container
+        self.navigation = navigation
+        self.livePage = livePage
+        self.previousPage = previousPage
+        navigation.delegate = self
+        if let swipe = navigation.interactivePopGestureRecognizer {
+            // With the navigation bar hidden the system switches its swipe off. A delegate of our own brings it back.
+            swipe.delegate = self
+            swipe.addTarget(self, action: #selector(systemSwipeMoved(_:)))
+            // Scrolling waits for the edge swipe to say "not me", as with the app's own swipe.
+            container.webView.scrollView.panGestureRecognizer.require(toFail: swipe)
+        }
+        // The swipe back from anywhere on the page (iOS 26 and later) would fight swipe to reply and photo carousels.
+        if #available(iOS 26.0, *) { navigation.interactiveContentPopGestureRecognizer?.isEnabled = false }
+        setEnabled(RuleStore.shared.smoothSwipe)
+    }
+
+    /// The screen is being taken down: let go of the pages, so that nothing is kept alive in a circle.
+    func detach() {
+        navigation?.delegate = nil
+        navigation?.interactivePopGestureRecognizer?.delegate = nil
+        livePage = nil
+        previousPage = nil
+    }
+
+    private var previousColor: UIColor { model?.topColor ?? model?.pageColor ?? .systemBackground }
+
+    /// Called just before the system's swipe begins.
+    private func beginSystemSwipe() {
+        guard let container, let previousPage else { return }
+        isSwiping = true
+        swipeRound += 1
+        systemSlideSeen = false
+        shown = pictures.last ?? nil
+        #if DEBUG
+        DebugLog.write("system swipe back began, keyboard \(model?.keyboardUp == true ? "up" : "down"), picture \(shown == nil ? "none" : "yes")")
+        #endif
+        // Before the system starts: it would take a keyboard that is still up along with the page.
+        sendKeyboardAway()
+        previousPage.show(shown?.view, withBar: shown?.withBar ?? false, color: previousColor, size: container.bounds.size)
+    }
+
+    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        guard isSwiping, viewController === previousPage else { return }
+        systemSlideSeen = true
+        let round = swipeRound
+        guard let coordinator = navigationController.transitionCoordinator else { return }
+        coordinator.notifyWhenInteractionChanges { [weak self] context in
+            #if DEBUG
+            DebugLog.write(String(format: "system swipe back let go at %.0f per cent: %@", context.percentComplete * 100,
+                                  context.isCancelled ? "called off" : "leaving"))
+            #endif
+            if !context.isCancelled { self?.fillButtonOfPreviousPage() }
+        }
+        coordinator.animate(alongsideTransition: nil) { [weak self] context in
+            guard let self, self.swipeRound == round, self.isSwiping else { return }
+            if context.isCancelled {
+                self.systemSwipeCalledOff()
+            } else {
+                self.systemSwipeWentThrough()
+            }
+        }
+    }
+
+    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        // Safety net: the page behind is showing and nobody has dealt with it yet.
+        if viewController === previousPage, isSwiping { systemSwipeWentThrough() }
+    }
+
+    /// Safety net: the swipe began and ended without the system ever sliding the page.
+    @objc private func systemSwipeMoved(_ gesture: UIGestureRecognizer) {
+        switch gesture.state {
+        case .ended, .cancelled, .failed:
+            #if DEBUG
+            if let pan = gesture as? UIPanGestureRecognizer, let view = pan.view {
+                let names: [UIGestureRecognizer.State: String] = [.ended: "lifted", .cancelled: "broken off", .failed: "failed"]
+                DebugLog.write("system edge swipe \(names[pan.state] ?? "?"), moved \(Int(pan.translation(in: view).x)) pt, speed \(Int(pan.velocity(in: view).x)) pt/s")
+            }
+            #endif
+            if isSwiping, !systemSlideSeen { systemSwipeCalledOff() }
+        default:
+            break
+        }
+    }
+
+    /// The page is back where it was, and so is the keyboard if there was one.
+    private func systemSwipeCalledOff() {
+        guard isSwiping else { return }
+        isSwiping = false
+        shown = nil
+        previousPage?.show(nil, withBar: false, color: previousColor, size: container?.bounds.size ?? .zero)
+        #if DEBUG
+        DebugLog.write("system swipe back called off")
+        #endif
+    }
+
+    /// The system has slid the live page off, and the picture of the previous page is showing.
+    private func systemSwipeWentThrough() {
+        guard isSwiping, let container, let navigation, let previousPage else { return }
+        // The live page goes back into place with a copy of what is on screen now lying over it, so
+        // nothing is seen to change. (A copy, so that the page behind keeps its picture and it does
+        // not matter at which moment the system really puts the top page back.)
+        let cover = previousPage.copyOfPicture() ?? shown?.view
+        container.showPicture(cover, withBar: shown?.withBar ?? false)
+        container.underlay.backgroundColor = previousColor
+        container.underlay.alpha = 1
+        container.underlay.isHidden = false
+        // A new top page around the same web view. The system keeps the keyboard of a page it has put
+        // aside and gives it back when that page returns. A new page has nothing to be given back.
+        let fresh = LivePageController(container: container)
+        self.livePage = fresh
+        navigation.setViewControllers([previousPage, fresh], animated: false)
+        navigation.view.layoutIfNeeded()
+        #if DEBUG
+        DebugLog.write("system swipe back went through, live page put back under the picture")
+        #endif
+        finish()
     }
 
     /// For the scroll readout (Settings > Lab).
     var readoutText: String {
         let names = ["possible", "began", "changed", "ended", "cancelled", "failed"]
-        let state = edgePan.state.rawValue
-        return "edge \(isEnabled ? (state < names.count ? names[state] : "?") : "off")"
+        let state = (navigation?.interactivePopGestureRecognizer ?? edgePan).state.rawValue
+        return "\(navigation == nil ? "edge" : "system edge") \(isEnabled ? (state < names.count ? names[state] : "?") : "off")"
             + (isSwiping ? " SWIPING" : "") + (isCovering ? " COVER" : "") + " pics \(pictures.count)"
     }
 
@@ -358,4 +875,65 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
         container.bringSubviewToFront(container.underlay)
     }
     #endif
+}
+
+/// With the system's swipe: the page with the web view. It holds the container and nothing else.
+/// A new one is made around the same container each time a swipe back has gone through.
+final class LivePageController: UIViewController {
+    private let container: WebContainerView
+
+    init(container: WebContainerView) {
+        self.container = container
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        container.frame = view.bounds
+        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(container)
+    }
+}
+
+/// With the system's swipe: the page behind the live one. It shows the picture of the previous page
+/// while the system slides the live page off it. Where the picture is shorter than the screen because
+/// it was taken with the bottom bar showing, this page is see-through, and the bar (which sits behind
+/// everything) shows there.
+final class PreviousPageController: UIViewController {
+    private let backing = UIView()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        backing.clipsToBounds = true
+        view.addSubview(backing)
+    }
+
+    /// A copy of what this page shows, made by the system's compositor. Only while the page is on screen.
+    func copyOfPicture() -> UIView? {
+        guard isViewLoaded, view.window != nil, !backing.subviews.isEmpty else { return nil }
+        return backing.snapshotView(afterScreenUpdates: false)
+    }
+
+    /// `size`: how big the page is. This page is not on screen between swipes and may not know.
+    func show(_ picture: UIView?, withBar: Bool, color: UIColor, size: CGSize) {
+        loadViewIfNeeded()
+        backing.subviews.forEach { $0.removeFromSuperview() }
+        if size.width > 0 { view.frame = CGRect(origin: view.frame.origin, size: size) }
+        backing.backgroundColor = color
+        backing.frame = view.bounds
+        backing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        guard let picture else { return }
+        if withBar, picture.bounds.height < view.bounds.height - 1 {
+            backing.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: picture.bounds.height)
+            backing.autoresizingMask = [.flexibleWidth]
+        }
+        picture.frame = CGRect(origin: .zero, size: picture.bounds.size)
+        picture.autoresizingMask = []
+        backing.addSubview(picture)
+    }
 }

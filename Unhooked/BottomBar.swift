@@ -16,19 +16,44 @@ final class BarState: ObservableObject {
     /// True when Instagram shows something new on its own messages button.
     @Published var unread = false
     private var tappedAt = Date.distantPast
+    /// What the page itself last said is showing. Not changed by a tap.
+    private(set) var pageTab: Tab? = .home
+    /// For how long after a tap the page's word is not taken.
+    private static let grace: TimeInterval = 1.2
 
     /// A tap fills the button in at once, before Instagram has drawn the page.
     func tapped(_ tab: Tab) {
         if tab != selected { Haptics.play(.select) }
-        selected = tab
+        decided(tab)
+    }
+
+    /// A swipe back has gone through, to a page whose button is known: it is filled in at once.
+    func wentBack(to tab: Tab?) {
+        decided(tab)
+    }
+
+    private func decided(_ tab: Tab?) {
+        if tab != selected { selected = tab }
         tappedAt = Date()
     }
 
-    /// What the page says is showing. Right after a tap the page still reports the old page for a
-    /// moment. That is ignored, so the button does not flick back.
+    /// What the page says is showing. Right after a tap or a swipe back the page still reports the
+    /// old page for a moment. That is not shown, so the button does not flick back. But it is kept:
+    /// the page says each thing only once, so if it was right after all (a tap on Messages and a swipe
+    /// straight back to the feed) it has to be taken up when the moment is over. Dropping it left the
+    /// wrong button filled in for good.
     func pageShows(_ tab: Tab?) {
-        if Date().timeIntervalSince(tappedAt) < 1.2, tab != selected { return }
-        if tab != selected { selected = tab }
+        pageTab = tab
+        let wait = BarState.grace - Date().timeIntervalSince(tappedAt)
+        guard wait > 0, tab != selected else {
+            if tab != selected { selected = tab }
+            return
+        }
+        let stamp = tappedAt
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.05) { [weak self] in
+            guard let self, self.tappedAt == stamp, self.pageTab != self.selected else { return }
+            self.selected = self.pageTab
+        }
     }
 }
 

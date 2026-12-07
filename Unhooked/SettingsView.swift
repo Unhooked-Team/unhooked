@@ -202,11 +202,14 @@ struct SettingsView: View {
                                  value: store.callsBeta ? "Calls on" : "") {
                         LabView(model: model)
                     }
+                } header: {
+                    Text("Other")
+                }
+
+                Section {
                     SettingsLink(title: "About Unhooked", symbol: "info", color: .gray, value: AppInfo.version) {
                         AboutView()
                     }
-                } header: {
-                    Text("Unhooked")
                 }
 
                 Section {

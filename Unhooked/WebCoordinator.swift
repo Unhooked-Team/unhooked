@@ -40,7 +40,32 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         model.readout = readout
     }
 
+    /// The web view this coordinator was made for.
+    private weak var ownWebView: WKWebView?
+
+    #if DEBUG
+    deinit { DebugLog.write("web page's coordinator let go") }
+    #endif
+
+    /// The screen with this web view is being taken down (the kind of swipe back was changed in the Lab).
+    /// The page stops, and the ties that would keep it alive unseen are cut.
+    func detach() {
+        #if DEBUG
+        DebugLog.write("web page taken down")
+        #endif
+        swipeBack.detach()
+        guard let webView = ownWebView else { return }
+        webView.stopLoading()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "unhooked")
+        webView.configuration.userContentController.removeAllUserScripts()
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
+        webView.scrollView.delegate = nil
+        webView.loadHTMLString("", baseURL: nil)
+    }
+
     func attach(to webView: WKWebView) {
+        ownWebView = webView
         model.webView = webView
         #if DEBUG
         // Testing aid: with "-deskPage" and "-deskRing YES" the call copy starts at once, without waiting for a login.
@@ -199,6 +224,19 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             #if DEBUG
             DebugLog.write("reply started by a swipe")
             #endif
+        case "typing":
+            // A box was tapped to type in. What the page says about it decides how the page moves
+            // when the keyboard comes up (see `keyboardMoves` in WebContainerView).
+            func number(_ key: String) -> CGFloat { CGFloat(body[key] as? Double ?? -1) }
+            (model.webView?.superview as? WebContainerView)?.typing = WebContainerView.Typing(
+                listTop: number("listTop"), stripBottom: number("stripBottom"), pageHeight: number("height"),
+                atEnd: body["atEnd"] as? Bool ?? false, at: Date(), sig: body["sig"] as? String ?? "", upside: body["upside"] as? Bool ?? false)
+            #if DEBUG
+            DebugLog.write("typing: list begins at \(Int(number("listTop"))), strip ends at \(Int(number("stripBottom"))) of \(Int(number("height"))), list at its end: \(body["atEnd"] as? Bool ?? false)")
+            #endif
+        case "typingSig":
+            // The chat changed while a box is typed in (a message came or went, the box grew).
+            (model.webView?.superview as? WebContainerView)?.typing?.sig = body["sig"] as? String ?? ""
         case "callTap":
             guard model.chatThread != nil else { break }
             let peer = body["peer"] as? [String: Any] ?? [:]
@@ -377,6 +415,9 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // iOS shut the page's process down (usually to free memory). Start it again.
         readout.pageRestarts += 1
+        #if DEBUG
+        PerfLog.write("PAGE PROCESS ENDED BY iOS (usually memory), page loaded again")
+        #endif
         webView.reload()
     }
 

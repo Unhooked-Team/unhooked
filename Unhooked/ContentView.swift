@@ -120,6 +120,9 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: model.limitReached)
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if scenePhase == .active { model.checkLimits() }
+            #if DEBUG
+            if scenePhase == .active { model.watchPage() }
+            #endif
         }
         .sheet(isPresented: $model.showSettings, onDismiss: { model.applyRulesIfEdited(); model.checkLimits() }) {
             SettingsView(model: model)
@@ -127,9 +130,33 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $model.showIntro, onDismiss: { model.applyRulesIfEdited() }) {
             IntroView(model: model)
         }
-        .fullScreenCover(isPresented: Binding(get: { model.popup != nil }, set: { if !$0 { model.closeCallWindow() } })) {
+        // The call's screen lies over everything. Put away (the arrow at its top left), it stays in
+        // place unseen, so the call goes on, and a green bar at the top brings it back.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if model.popup != nil && model.callHidden {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { model.callHidden = false }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "phone.fill")
+                        Text("Back to call")
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .background(Color.green)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to call")
+            }
+        }
+        .overlay {
             if let popup = model.popup {
                 PopupWindow(model: model, webView: popup) { model.closeCallWindow() }
+                    .opacity(model.callHidden ? 0 : 1)
+                    .allowsHitTesting(!model.callHidden)
+                    .accessibilityHidden(model.callHidden)
             }
         }
         .onAppear { UsageTracker.shared.start() }
@@ -146,10 +173,17 @@ struct ContentView: View {
     /// The web page, with the things that sit on top of it.
     private func page(showBar: Bool) -> some View {
         ZStack(alignment: .top) {
-            InstagramWebView(model: model)
-                // Without Unhooked's bar the page goes all the way down to the screen's edge and
-                // Instagram pads its own bar for the home indicator. With it, the page ends where the bar begins.
-                .ignoresSafeArea(.container, edges: showBar ? [] : .bottom)
+            // Without Unhooked's bar the page goes all the way down to the screen's edge and
+            // Instagram pads its own bar for the home indicator. With it, the page ends where the bar begins.
+            // (All regions, not only the screen's own: with the keyboard up the bottom edge counts as
+            // the keyboard's, and the page's space jumped 34 points up and back with every keyboard.)
+            if model.systemSwipe {
+                InstagramWebController(model: model)
+                    .ignoresSafeArea(.all, edges: showBar ? [] : .bottom)
+            } else {
+                InstagramWebView(model: model)
+                    .ignoresSafeArea(.all, edges: showBar ? [] : .bottom)
+            }
 
             if model.isLoading {
                 ProgressView(value: model.progress)
@@ -183,35 +217,30 @@ struct PopupWindow: View {
 
     var body: some View {
         let page = model.callPage
-        let own = !model.showCallPage && ((page.canEnd && page.videos == 0) || (settingUp && !page.canEnd))
+        // Until Instagram's page has a call to show, Unhooked's own "Calling" screen lies over it.
+        let waiting = settingUp && !page.canEnd
+        // A call without pictures shows Unhooked's own screen all the way through: Instagram's page
+        // for it is made for a computer and looks like a web page.
+        let own = waiting || (page.canEnd && page.videos == 0)
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             PopupWebView(webView: webView)
                 .ignoresSafeArea(.container, edges: .bottom)
                 .accessibilityHidden(own)
             if own {
-                CallScreen(peer: model.callPeer, page: page,
-                           mic: { model.calls.press("mic") },
-                           end: {
-                               model.calls.press("end")
-                               DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { close() }
-                           })
-            }
-            HStack {
-                if page.canEnd || !settingUp {
-                    Button {
-                        model.showCallPage.toggle()
-                    } label: {
-                        Image(systemName: model.showCallPage ? "phone.circle" : "rectangle.on.rectangle")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(10)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel(model.showCallPage ? "Unhooked call screen" : "Instagram call page")
+                CallScreen(peer: model.callPeer, page: page, press: { model.calls.press($0) }, end: hangUp)
+            } else if page.canEnd {
+                // The call is on: Instagram's page, with Unhooked's own row of buttons at the bottom.
+                VStack {
+                    Spacer()
+                    CallBar(page: page, press: { model.calls.press($0) }, end: hangUp)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 6)
                 }
-                Spacer()
-                if !own {
+            } else {
+                // Instagram's page could not be read. It is shown as it is, with a way out.
+                HStack {
+                    Spacer()
                     Button(action: close) {
                         Image(systemName: "xmark")
                             .font(.system(size: 15, weight: .bold))
@@ -221,9 +250,25 @@ struct PopupWindow: View {
                     }
                     .accessibilityLabel("Close")
                 }
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
+            // Put the call's screen away and go on using the app. The call goes on.
+            HStack {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { model.callHidden = true }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(.black.opacity(0.45), in: Circle())
+                }
+                .accessibilityLabel("Hide call")
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
         }
         .task {
             // If the call has not come up after a while, stop covering Instagram's page.
@@ -231,11 +276,26 @@ struct PopupWindow: View {
             settingUp = false
         }
     }
+
+    private func hangUp() {
+        model.calls.press("end")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { close() }
+    }
 }
 
 struct PopupWebView: UIViewRepresentable {
     let webView: WKWebView
-    func makeUIView(context: Context) -> WKWebView { webView }
+    func makeUIView(context: Context) -> WKWebView {
+        // The page fits the screen and stays put: no rubber band that shows a white strip above it.
+        webView.scrollView.bounces = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        // Black all round, should the page ever be smaller than the screen.
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+        webView.scrollView.backgroundColor = .black
+        webView.underPageBackgroundColor = .black
+        return webView
+    }
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 

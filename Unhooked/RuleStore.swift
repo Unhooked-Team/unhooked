@@ -162,6 +162,13 @@ final class RuleStore {
         set { defaults.set(newValue, forKey: "extra.smoothSwipe") }
     }
 
+    /// The system runs the swipe back, with its own look and feel (see "The system's swipe" in
+    /// SwipeBack.swift). Only with smoothSwipe on. Off unless switched on.
+    var systemSwipe: Bool {
+        get { defaults.bool(forKey: "extra.systemSwipe") }
+        set { defaults.set(newValue, forKey: "extra.systemSwipe") }
+    }
+
     /// The app draws the bottom bar itself, so it answers a tap at once and is there in the messages list too.
     /// On unless switched off.
     var ownBar: Bool {

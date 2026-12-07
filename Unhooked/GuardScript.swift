@@ -260,6 +260,9 @@ enum GuardScript {
         }
         // App feel: no grey flash on taps, no "Open in new tab / Copy link" popup on a long press.
         lines.push('* { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }');
+        // A tap counts at once. Without this the page may wait a third of a second to see whether a
+        // second tap follows (double tap to zoom, which an app does not have).
+        lines.push('html { touch-action: manipulation; }');
         // A long press on a picture or a link would lift it off the page to be dragged, as in Safari.
         lines.push('img, a, svg { -webkit-user-drag: none; }');
         // Things this script hides by tagging them.
@@ -383,7 +386,11 @@ enum GuardScript {
         var node;
         while ((node = walker.nextNode())) {
           var text = (node.nodeValue || '').trim();
-          if (text) { name = text.slice(0, 60); break; }
+          // Not the name of an icon (the arrow's picture carries the word "Back").
+          var holder = node.parentElement;
+          if (!text || text === 'Back' || (holder && holder.closest && holder.closest('svg'))) { continue; }
+          name = text.slice(0, 60);
+          break;
         }
         return { name: name, picture: img ? img.src : '' };
       }
@@ -1091,35 +1098,185 @@ enum GuardScript {
       }, { passive: true, capture: true });
       document.addEventListener('touchcancel', function () { endPull(false); }, { passive: true, capture: true });
 
-      // ---------------------------------------------------------------- keyboard: flick the message box down
-      // Dragging the messages down into the keyboard is handled by the app (the keyboard follows the finger).
-      // The box you type in does not scroll, so a drag that starts on it is seen here: far enough down and
-      // the typing ends, which puts the keyboard away.
+      // ---------------------------------------------------------------- keyboard: swipe down to put it away
+      // Dragging the messages all the way down into the keyboard is handled by the app (the keyboard
+      // follows the finger). Here: a swipe down that starts on the strip you type in, or starts
+      // anywhere above it and reaches it, ends the typing, which puts the keyboard away. You do not
+      // have to hit the box exactly, and you do not have to get down to the keyboard itself.
       var boxDrag = null;
-      function typingBarHolds(target) {
+      // The whole strip the box sits in: the box and the buttons beside it. null when nothing is being typed.
+      function typingStrip() {
         var el = document.activeElement;
-        if (!isTyping(el)) { return false; }
-        // The whole strip the box sits in: the box and the buttons beside it.
+        if (!isTyping(el)) { return null; }
         for (var i = 0; el.parentElement && i < 8; i++) {
           if (el.getBoundingClientRect().width >= window.innerWidth * 0.8) { break; }
           el = el.parentElement;
         }
-        return !!(el.contains && el.contains(target));
+        return el;
       }
       document.addEventListener('touchstart', function (event) {
         var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
-        boxDrag = touch && typingBarHolds(event.target) ? { x: touch.clientX, y: touch.clientY } : null;
-      }, { passive: true, capture: true });
-      document.addEventListener('touchmove', function (event) {
-        if (!boxDrag) { return; }
-        var touch = event.touches && event.touches[0];
-        if (!touch) { boxDrag = null; return; }
-        var dy = touch.clientY - boxDrag.y;
-        if (dy > 28 && dy > Math.abs(touch.clientX - boxDrag.x) * 1.5) {
-          boxDrag = null;
-          if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); }
+        var strip = touch ? typingStrip() : null;
+        boxDrag = null;
+        if (!strip) { return; }
+        var onStrip = !!(strip.contains && strip.contains(event.target));
+        var top = strip.getBoundingClientRect().top;
+        if (onStrip || (typeof top === 'number' && touch.clientY < top)) {
+          boxDrag = { x: touch.clientX, y: touch.clientY, onStrip: onStrip, top: top,
+                      near: !onStrip && typeof top === 'number' && touch.clientY >= top - 140,
+                      list: sigList, left: sigList && sigList.isConnected ? leftOf(sigList) : 0 };
         }
       }, { passive: true, capture: true });
+      // How far a list is from its end, and putting it that far from its end.
+      function leftOf(list) { return upsideDown(list) ? Math.abs(list.scrollTop) : list.scrollHeight - list.clientHeight - list.scrollTop; }
+      function setLeft(list, left) { list.scrollTop = upsideDown(list) ? -left : list.scrollHeight - list.clientHeight - left; }
+      function closeTyping() {
+        if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); }
+      }
+      // Closing the keyboard and scrolling the chat are told apart like this:
+      //  - a swipe down on the strip closes (nothing scrolls there anyway);
+      //  - a touch that begins close above the strip (140 points) and goes down is on its way to the
+      //    strip: the list is held still from the first moment, and reaching the strip closes. Should
+      //    the finger lift before it gets there, it was a short scroll after all and the list makes it then;
+      //  - a touch that begins further up scrolls the list as always. Only if it comes all the way
+      //    down to the strip does it close, and the list is put back where it stood first.
+      document.addEventListener('touchmove', function (event) {
+        var d = boxDrag;
+        if (!d) { return; }
+        var touch = event.touches && event.touches[0];
+        if (!touch) { boxDrag = null; return; }
+        var dy = touch.clientY - d.y, dx = Math.abs(touch.clientX - d.x);
+        d.lastY = touch.clientY;
+        if (d.near && !d.decided) {
+          d.decided = true;
+          if (!(dy > 0 && dy >= dx)) { boxDrag = null; return; }
+          d.held = !!event.cancelable;
+        }
+        if (d.held && event.cancelable && event.preventDefault) { event.preventDefault(); }
+        if (dy <= 28 || dy <= dx * 1.5) { return; }
+        // From above, the finger has to come down to the strip (a little before it is enough).
+        if (!d.onStrip && touch.clientY < d.top - 14) { return; }
+        boxDrag = null;
+        if (!d.onStrip && !d.held && d.list && d.list.isConnected && Math.abs(leftOf(d.list) - d.left) > 1) {
+          setLeft(d.list, d.left);
+          sigLast = sigNow();
+          tellApp({ type: 'typingSig', sig: sigLast });
+          // The keyboard goes once the list shows in its old place (the app takes a picture of it).
+          var later = window.requestAnimationFrame || function (f) { setTimeout(f, 16); };
+          later(function () { later(closeTyping); });
+          return;
+        }
+        closeTyping();
+      }, { passive: false, capture: true });
+      function dragOver() {
+        var d = boxDrag;
+        boxDrag = null;
+        if (!d || !d.held || !d.list || !d.list.isConnected || !d.lastY) { return; }
+        var moved = d.lastY - d.y;
+        if (moved > 6 && d.list.scrollBy) { d.list.scrollBy({ top: -moved, behavior: 'smooth' }); }
+      }
+      document.addEventListener('touchend', dragOver, { passive: true, capture: true });
+      document.addEventListener('touchcancel', dragOver, { passive: true, capture: true });
+
+      // A box is tapped to type in: tell the app where it sits. With the box at the bottom of the page
+      // and a list of messages above it that stands at its end, the app lets the messages glide up
+      // with the keyboard (see keyboardMoves in the app). For that the list has to stand at its end
+      // again once the page is shorter, so that is seen to here (keepAtEnd).
+      var endList = null;
+      function listAbove(strip) {
+        if (!document.elementFromPoint) { return null; }
+        var top = strip.getBoundingClientRect().top;
+        var el = document.elementFromPoint(Math.floor(window.innerWidth / 2), Math.floor(top - 24));
+        for (var i = 0; el && el !== document.body && i < 30; i++) {
+          var style = getComputedStyle(el);
+          if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1) { return el; }
+          el = el.parentElement;
+        }
+        return null;
+      }
+      // A list that is filled from the bottom up counts its place from the bottom.
+      function upsideDown(list) { return getComputedStyle(list).flexDirection === 'column-reverse'; }
+      function keepAtEnd() {
+        if (!endList || !endList.isConnected) { return; }
+        endList.scrollTop = upsideDown(endList) ? 0 : endList.scrollHeight;
+      }
+      // While a box is typed in, the app keeps a picture of the chat as it stood before the keyboard
+      // came up, and shows it again when the keyboard goes. The picture is only right while the chat
+      // has not changed, so the page says when it has: how long the list is, how tall the strip is.
+      var sigList = null, sigStrip = null, sigLast = '', sigDue = false, sigWatch = null;
+      function sigNow() {
+        if (!sigList || !sigList.isConnected || !sigStrip || !sigStrip.getBoundingClientRect) { return ''; }
+        var left = upsideDown(sigList) ? Math.abs(sigList.scrollTop) : sigList.scrollHeight - sigList.clientHeight - sigList.scrollTop;
+        return sigList.scrollHeight + ':' + Math.round(sigStrip.getBoundingClientRect().height) + ':' + Math.round(left);
+      }
+      function sigSoon() {
+        if (sigDue) { return; }
+        sigDue = true;
+        setTimeout(sigCheck, 50);
+      }
+      function sigCheck() {
+        sigDue = false;
+        if (!sigList) { return; }
+        var now = sigNow();
+        if (now !== sigLast) { sigLast = now; tellApp({ type: 'typingSig', sig: now }); }
+      }
+      function watchList(list, strip) {
+        if (sigList && sigList.removeEventListener) { sigList.removeEventListener('scroll', sigSoon); }
+        sigList = list; sigStrip = strip;
+        if (sigWatch) { sigWatch.disconnect(); sigWatch = null; }
+        if (!list) { sigLast = ''; return ''; }
+        sigLast = sigNow();
+        if (typeof MutationObserver === 'function' && document.body) {
+          sigWatch = new MutationObserver(sigSoon);
+          sigWatch.observe(document.body, { childList: true, subtree: true, characterData: true });
+        }
+        if (list.addEventListener) { list.addEventListener('scroll', sigSoon, { passive: true }); }
+        return sigLast;
+      }
+      document.addEventListener('focusin', function (event) {
+        endList = null;
+        if (!isTyping(event.target)) { return; }
+        var strip = typingStrip();
+        if (!strip) { return; }
+        var box = strip.getBoundingClientRect();
+        var info = { type: 'typing', stripBottom: box.bottom, height: window.innerHeight, listTop: -1, atEnd: false, sig: '', upside: false };
+        var list = box.top > 60 ? listAbove(strip) : null;
+        if (list) {
+          var left = upsideDown(list) ? Math.abs(list.scrollTop) : list.scrollHeight - list.clientHeight - list.scrollTop;
+          info.listTop = Math.max(0, list.getBoundingClientRect().top);
+          info.atEnd = left < 4;
+          if (info.atEnd) { endList = list; }
+          info.upside = upsideDown(list);
+          info.sig = watchList(list, strip);
+        }
+        tellApp(info);
+      }, true);
+      document.addEventListener('focusout', function () { endList = null; watchList(null, null); }, true);
+
+      // The app ends the page where the keyboard begins, so the page gets shorter when the keyboard
+      // comes up. A box that was in sight when it was tapped may then lie below the edge (a box in the
+      // middle of a long page, not one at the bottom of a chat). It is brought back into sight.
+      var heightBefore = window.innerHeight;
+      var sightTimer = null;
+      window.addEventListener('resize', function () {
+        var shorter = window.innerHeight < heightBefore - 1;
+        heightBefore = window.innerHeight;
+        if (!shorter) { return; }
+        if (endList) {
+          keepAtEnd();
+          if (window.requestAnimationFrame) { requestAnimationFrame(function () { keepAtEnd(); requestAnimationFrame(keepAtEnd); }); }
+        }
+        if (sightTimer) { clearTimeout(sightTimer); }
+        sightTimer = setTimeout(function () {
+          sightTimer = null;
+          var el = document.activeElement;
+          if (!isTyping(el) || !el.getBoundingClientRect) { return; }
+          var box = el.getBoundingClientRect();
+          if (box.bottom > window.innerHeight || box.top < 0) {
+            try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+          }
+        }, 120);
+      });
 
       // ---------------------------------------------------------------- swipe to reply
       // In a chat, slide a message sideways to reply to it, as in Instagram's own app: a message from
@@ -1149,7 +1306,21 @@ enum GuardScript {
           var buttons = replyButtonsIn(el);
           if (buttons.length === 1) {
             if (buttons[0].contains && buttons[0].contains(target)) { return null; }
-            return { row: el, button: buttons[0], mover: below || el };
+            // What slides is everything that belongs to this one message: the bubble, the picture
+            // beside it and the reactions under it. That is the biggest box around it that still
+            // holds no other message (and is not much taller than the message, so that with a single
+            // message in the chat it is not the whole list).
+            var whole = el;
+            var tall = el.getBoundingClientRect ? el.getBoundingClientRect().height : 0;
+            for (var up = 0; up < 6; up++) {
+              var parent = whole.parentElement;
+              if (!parent || parent === document.body || !parent.getBoundingClientRect) { break; }
+              var high = parent.getBoundingClientRect().height;
+              // (A message that answers another has that other one quoted above it: up to 240 more.)
+              if (replyButtonsIn(parent).length !== 1 || high > tall + 240 || high > window.innerHeight * 0.6) { break; }
+              whole = parent;
+            }
+            return { row: el, button: buttons[0], mover: whole };
           }
           if (buttons.length > 1) { return null; }
           below = el;
@@ -1159,6 +1330,28 @@ enum GuardScript {
       }
       var ARROW = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 7.5 4 12.5l5.5 5"/><path d="M4 12.5h10a6 6 0 0 1 6 6"/></svg>';
       var swipe = null;
+      // Where the words of a message stand, all of them together. (The thing under the finger may
+      // be a box as wide as the screen, which does not tell whose message it is.)
+      function wordsBox(el) {
+        try {
+          if (!el || !document.createTreeWalker || !document.createRange) { return null; }
+          var walker = document.createTreeWalker(el, 4, null);
+          var range = document.createRange();
+          var box = null, node, seen = 0;
+          while ((node = walker.nextNode()) && seen < 40) {
+            if (!node.nodeValue || !node.nodeValue.trim()) { continue; }
+            seen++;
+            range.selectNodeContents(node);
+            var r = range.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) { continue; }
+            box = box ? { left: Math.min(box.left, r.left), right: Math.max(box.right, r.right), top: Math.min(box.top, r.top), bottom: Math.max(box.bottom, r.bottom) }
+                      : { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          }
+          if (!box) { return null; }
+          box.height = box.bottom - box.top;
+          return box;
+        } catch (e) { return null; }
+      }
       function swipeStart(event) {
         swipe = null;
         if (!/^\/direct\/t\//.test(location.pathname)) { return; }
@@ -1169,7 +1362,7 @@ enum GuardScript {
         if (!target || !target.closest || target.closest("[role='textbox'], textarea, input, [role='dialog']")) { return; }
         var found = messageRowOf(target);
         if (!found) { return; }
-        var bubble = target.getBoundingClientRect();
+        var bubble = wordsBox(found.mover) || target.getBoundingClientRect();
         // Your own messages sit on the right and slide left.
         var sent = window.innerWidth - bubble.right < bubble.left;
         swipe = { x: touch.clientX, y: touch.clientY, button: found.button, mover: found.mover, dir: sent ? -1 : 1,

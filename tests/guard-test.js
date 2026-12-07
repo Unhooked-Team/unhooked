@@ -304,12 +304,14 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   const haptics = r => r.messages.filter(m => m.type === 'haptic').map(m => m.kind);
   const replies = r => r.messages.filter(m => m.type === 'reply').length;
   // One message: a row that holds the bubble and Instagram's own (see-through) Reply button.
-  function chat(path, sent) {
+  function chat(path, sent, around) {
     const r = run(path);
     let clicks = 0;
     const button = { click() { clicks++; }, contains: () => false };
     button.closest = () => button;
-    const row = { style: {}, parentElement: null, querySelectorAll: () => [button] };
+    // "around": a box around the row that holds this message only (with its reactions), and how tall it is.
+    const outer = around ? { style: {}, parentElement: null, querySelectorAll: () => [button], getBoundingClientRect: () => ({ height: around }) } : null;
+    const row = { style: {}, parentElement: outer, querySelectorAll: () => [button], getBoundingClientRect: () => ({ height: 44 }) };
     const box = sent ? { left: 250, right: 390, top: 100, height: 40 } : { left: 50, right: 190, top: 100, height: 40 };
     const bubble = { style: {}, parentElement: row, querySelectorAll: () => [], closest: () => null, getBoundingClientRect: () => box };
     r.ctx.window.innerWidth = 400;
@@ -317,7 +319,7 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
     r.ctx.document.createElement = () => ({ style: {}, parentNode: null });
     r.ctx.document.querySelector = () => null;
     const at = (x, y) => ({ target: bubble, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() { this.prevented = true; } });
-    return { r, bubble, at, clicks: () => clicks,
+    return { r, bubble, row, outer, at, clicks: () => clicks,
       start: (x, y) => r.listeners['doc:touchstart'](at(x, y)),
       move: (x, y) => { const e = at(x, y); r.listeners['doc:touchmove'](e); return e; },
       end: () => r.listeners['doc:touchend']({}) };
@@ -326,9 +328,15 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   c.start(100, 120);
   const moved = c.move(190, 122);
   check('swipe to reply: far enough locks, with a tap in the hand, and holds the list still',
-    haptics(c.r).join(',') === 'lock' && moved.prevented === true && /^translateX\(7\d/.test(c.bubble.style.transform));
+    haptics(c.r).join(',') === 'lock' && moved.prevented === true && /^translateX\(7\d/.test(c.row.style.transform));
   c.end();
-  check('swipe to reply: letting go while locked presses Instagram\'s Reply button once', c.clicks() === 1 && replies(c.r) === 1 && c.bubble.style.transform === '');
+  check('swipe to reply: letting go while locked presses Instagram\'s Reply button once', c.clicks() === 1 && replies(c.r) === 1 && c.row.style.transform === '');
+  c = chat('/direct/t/123/', false, 70);
+  c.start(100, 120); c.move(190, 122);
+  check('swipe to reply: the box around the message slides, so its reactions come along', /^translateX\(7\d/.test(c.outer.style.transform) && !c.row.style.transform);
+  c = chat('/direct/t/123/', false, 600);
+  c.start(100, 120); c.move(190, 122);
+  check('swipe to reply: a box much taller than the message (the list) does not slide', /^translateX\(7\d/.test(c.row.style.transform) && !c.outer.style.transform);
 
   c = chat('/direct/t/123/', false);
   c.start(100, 120); c.move(190, 122); c.move(130, 122); c.end();
@@ -391,14 +399,17 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   function typing(active) {
     const r = run('/direct/t/123/');
     let blurred = 0;
-    const strip = { parentElement: null, getBoundingClientRect: () => ({ width: 400 }), contains: t => t === box };
+    const strip = { parentElement: null, getBoundingClientRect: () => ({ width: 400, top: 690, bottom: 746 }), contains: t => t === box };
+    const message = { tagName: 'DIV' };
     const box = { tagName: 'DIV', isContentEditable: true, style: {}, parentElement: strip, blur() { blurred++; },
       closest: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ width: 300, left: 20, right: 320, top: 700, height: 36 }) };
     r.ctx.window.innerWidth = 400;
     r.ctx.document.activeElement = active ? box : null;
     r.ctx.document.querySelector = () => null;
     const at = (x, y) => ({ target: box, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() {} });
-    return { blurred: () => blurred, start: (x, y) => r.listeners['doc:touchstart'](at(x, y)), move: (x, y) => r.listeners['doc:touchmove'](at(x, y)) };
+    const above = (x, y) => ({ target: message, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() {} });
+    return { blurred: () => blurred, start: (x, y) => r.listeners['doc:touchstart'](at(x, y)), move: (x, y) => r.listeners['doc:touchmove'](at(x, y)),
+      startAbove: (x, y) => r.listeners['doc:touchstart'](above(x, y)), moveAbove: (x, y) => r.listeners['doc:touchmove'](above(x, y)) };
   }
   let k = typing(true);
   k.start(150, 710); k.move(152, 730); k.move(153, 745);
@@ -409,6 +420,20 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   k = typing(false);
   k.start(150, 710); k.move(152, 760);
   check('keyboard: nothing happens when you are not typing', k.blurred() === 0);
+  k = typing(true);
+  k.startAbove(150, 560); k.moveAbove(152, 620); k.moveAbove(153, 660);
+  check('keyboard: a swipe down over the messages that stops short of the box does not', k.blurred() === 0);
+  k.moveAbove(154, 680); k.moveAbove(154, 700);
+  check('keyboard: a swipe down from the messages that reaches the box ends the typing, once', k.blurred() === 1);
+  k = typing(true);
+  k.startAbove(150, 660); k.moveAbove(152, 640); k.moveAbove(150, 600);
+  check('keyboard: a swipe up over the messages does not', k.blurred() === 0);
+  k = typing(true);
+  k.startAbove(100, 670); k.moveAbove(260, 700);
+  check('keyboard: a sideways swipe that ends on the box does not', k.blurred() === 0);
+  k = typing(false);
+  k.startAbove(150, 560); k.moveAbove(152, 720);
+  check('keyboard: a swipe down to the box does nothing when you are not typing', k.blurred() === 0);
 }
 
 // 19. the comments page fills the room Instagram keeps free for its own bar

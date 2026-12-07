@@ -10,6 +10,21 @@ struct InstagramWebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WebContainerView {
+        let container = InstagramWebView.makeContainer(coordinator: context.coordinator)
+        context.coordinator.swipeBack.attach(to: container)
+        context.coordinator.readout.attach(to: container, swipeBack: context.coordinator.swipeBack)
+        return container
+    }
+
+    func updateUIView(_ container: WebContainerView, context: Context) {}
+
+    static func dismantleUIView(_ container: WebContainerView, coordinator: WebCoordinator) {
+        coordinator.detach()
+    }
+
+    /// Builds the web view, starts the first page and puts the web view in its container.
+    /// The same for both kinds of swipe back.
+    static func makeContainer(coordinator: WebCoordinator) -> WebContainerView {
         let store = RuleStore.shared
 
         let configuration = WKWebViewConfiguration()
@@ -35,11 +50,11 @@ struct InstagramWebView: UIViewRepresentable {
         }
         #endif
         // Lets the page script ask the app to open Settings.
-        configuration.userContentController.add(context.coordinator, name: "unhooked")
+        configuration.userContentController.add(coordinator, name: "unhooked")
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.navigationDelegate = context.coordinator
-        webView.uiDelegate = context.coordinator
+        webView.navigationDelegate = coordinator
+        webView.uiDelegate = coordinator
         webView.allowsBackForwardNavigationGestures = true
         // No big preview card when you long-press a link. Apps don't do that.
         webView.allowsLinkPreview = false
@@ -53,16 +68,17 @@ struct InstagramWebView: UIViewRepresentable {
         // Pull down far and let go to reload. Done by hand instead of with the system's spinner,
         // because the spinner pushes the page down while it shows and made the top of the feed jump.
         // Pages too short to slide (the messages list) get their pull from the page script instead.
-        webView.scrollView.delegate = context.coordinator
+        webView.scrollView.delegate = coordinator
 
         webView.removeKeyboardStrip()
+        webView.ignoreKeyboard()
         webView.scrollView.keyboardDismissMode = .interactive
         #if DEBUG
         TestKeyboard.showOnScreen()
         // Testing aid: "-userAgent <text>" makes the page believe it runs in another browser.
         if let agent = UserDefaults.standard.string(forKey: "userAgent") { webView.customUserAgent = agent }
         #endif
-        context.coordinator.attach(to: webView)
+        coordinator.attach(to: webView)
 
         var start = store.homeURL
         #if DEBUG
@@ -73,7 +89,6 @@ struct InstagramWebView: UIViewRepresentable {
         }
         #endif
         // Logged out: open the login form directly. Logged in: open the feed.
-        let coordinator = context.coordinator
         let loginURL = store.loginURL
         let isHome = (start == store.homeURL)
         var testPage: String?
@@ -99,11 +114,37 @@ struct InstagramWebView: UIViewRepresentable {
                 webView.load(URLRequest(url: (isHome && !loggedIn) ? loginURL : start))
             }
         }
-        let container = WebContainerView(webView: webView)
-        context.coordinator.swipeBack.attach(to: container)
-        context.coordinator.readout.attach(to: container, swipeBack: context.coordinator.swipeBack)
-        return container
+        return WebContainerView(webView: webView)
+    }
+}
+
+/// The same web view, set up for the system's swipe back (Settings > Lab, "iPhone's own swipe back"):
+/// it is the top page of a navigation controller, and the page behind it shows the picture of the
+/// previous page. See "The system's swipe" in SwipeBack.swift.
+struct InstagramWebController: UIViewControllerRepresentable {
+    @ObservedObject var model: WebModel
+
+    func makeCoordinator() -> WebCoordinator {
+        WebCoordinator(model: model)
     }
 
-    func updateUIView(_ container: WebContainerView, context: Context) {}
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let container = InstagramWebView.makeContainer(coordinator: context.coordinator)
+        let livePage = LivePageController(container: container)
+        let previousPage = PreviousPageController()
+        let navigation = UINavigationController(rootViewController: previousPage)
+        navigation.setNavigationBarHidden(true, animated: false)
+        // See-through, so that the bottom bar, which sits behind the page, shows under a short picture.
+        navigation.view.backgroundColor = .clear
+        navigation.pushViewController(livePage, animated: false)
+        context.coordinator.swipeBack.attach(to: container, navigation: navigation, livePage: livePage, previousPage: previousPage)
+        context.coordinator.readout.attach(to: container, swipeBack: context.coordinator.swipeBack)
+        return navigation
+    }
+
+    func updateUIViewController(_ navigation: UINavigationController, context: Context) {}
+
+    static func dismantleUIViewController(_ navigation: UINavigationController, coordinator: WebCoordinator) {
+        coordinator.detach()
+    }
 }

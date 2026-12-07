@@ -33,11 +33,13 @@ struct LabView: View {
 
             Section {
                 Toggle("Smooth swipe back", isOn: toggle(\.smoothSwipe))
+                Toggle("iPhone's own swipe back", isOn: toggle(\.systemSwipe))
+                    .disabled(!store.smoothSwipe)
                 Toggle("Unhooked's own bottom bar", isOn: toggle(\.ownBar))
             } header: {
                 Text("Experiments")
             } footer: {
-                Text("When you swipe back, Unhooked shows its own picture of the previous page and holds it until Instagram has finished drawing, so the old page never flashes. If swiping back ever feels wrong, switch this off to get the standard iPhone gesture.\n\nUnhooked's own bottom bar answers a tap at once and is also there in the messages list. Switch it off to get Instagram's bar back, with the gear in the old Reels slot.")
+                Text("When you swipe back, Unhooked shows its own picture of the previous page and holds it until Instagram has finished drawing, so the old page never flashes. If swiping back ever feels wrong, switch this off to get the standard iPhone gesture.\n\nWith iPhone's own swipe back the iPhone itself slides the page off, as it does in other apps: the page moves like a card and the iPhone decides when a swipe counts. Unhooked still shows its picture of the previous page underneath. The page starts afresh when you change this.\n\nUnhooked's own bottom bar answers a tap at once and is also there in the messages list. Switch it off to get Instagram's bar back, with the gear in the old Reels slot.")
             }
 
             Section {

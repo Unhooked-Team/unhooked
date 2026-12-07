@@ -25,6 +25,13 @@ final class GestureTests: XCTestCase {
         let log = "\(out)/\(name).log"
         try? FileManager.default.removeItem(atPath: log)
         var arguments = ["-skipIntro", "YES", "-eventLog", log] + extra
+        // Which swipe back is in use is said outright, so that a test does not depend on what an
+        // earlier one left in the app's settings. "-storedSwipe" leaves it to the settings.
+        if let index = arguments.firstIndex(of: "-storedSwipe") {
+            arguments.remove(at: index)
+        } else if !arguments.contains("-extra.systemSwipe") {
+            arguments += ["-extra.systemSwipe", "NO"]
+        }
         if let page { arguments += ["-testPage", "\(pages)/\(page)", "-testPath", path] }
         app.launchArguments = arguments
         app.launch()
@@ -56,6 +63,20 @@ final class GestureTests: XCTestCase {
                                     withVelocity: 600, thenHoldForDuration: picture == nil ? hold : max(hold, 1.6))
         usleep(600_000)
     }
+
+    /// A swipe back almost across the screen, finger still moving when it lifts. The system's swipe
+    /// (Settings > Lab, "iPhone's own swipe back") decides for itself when a swipe counts, and in
+    /// the simulator it calls shorter ones off about every other time, with the keyboard up.
+    private func flickBack(y: CGFloat = 0.3) {
+        point(0.0, y).press(forDuration: 0.05, thenDragTo: point(0.9, y), withVelocity: 600, thenHoldForDuration: 0)
+    }
+
+    /// A few pictures in a row, as fast as they can be taken: to catch a flash of the wrong thing.
+    private func burst(_ name: String, count: Int = 4) {
+        for index in 1...count { shot("\(name)-\(index)") }
+    }
+
+    private let systemSwipe = ["-extra.systemSwipe", "YES"]
 
     // MARK: Pull down to reload, on known layouts
 
@@ -210,6 +231,26 @@ final class GestureTests: XCTestCase {
         shot("bar-6-settings")
     }
 
+    /// A tap on Messages and a swipe straight back to the feed: Home must be the button filled in, at
+    /// once and for good. (The page's word about the feed arrived within the moment after the tap in
+    /// which it is not shown, and was dropped. Messages stayed filled in.) Only the bar strip is pictured.
+    func testBarQuickBack() { barQuickBackRun("barq", system: false) }
+    func testBarQuickBackSystem() { barQuickBackRun("barqs", system: true) }
+
+    private func barQuickBackRun(_ p: String, system: Bool) {
+        DebugMark.path = "\(out)/\(p).log"
+        launch(p, extra: system ? systemSwipe : [], wait: 8)
+        for round in 1...2 {
+            DebugMark.write("tap Messages, and as soon as the list is there swipe back")
+            app.buttons["Messages"].tap()
+            usleep(round == 1 ? 900_000 : 1_500_000)
+            flickBack(y: 0.5)
+            for index in 1...3 { shot("\(p)-\(round)-after-\(index)", barOnly: true) }
+            sleep(3)
+            shot("\(p)-\(round)-settled", barOnly: true)
+        }
+    }
+
     /// The bar between pages: it must not blink on the way out of the messages list, and the right
     /// button must be filled in after a swipe back. Only the bar strip is pictured.
     func testBarTransitions() {
@@ -235,19 +276,41 @@ final class GestureTests: XCTestCase {
         shot("bar2-3-search")
     }
 
-    func testSwipeBack() {
-        launch("swipe", wait: 8)
+    func testSwipeBack() { swipeBackRun("swipe", system: false) }
+
+    /// The same with the system's swipe (Settings > Lab, "iPhone's own swipe back").
+    func testSwipeBackSystem() { swipeBackRun("swipes", system: true) }
+
+    private func swipeBackRun(_ p: String, system: Bool) {
+        DebugMark.path = "\(out)/\(p).log"
+        launch(p, extra: system ? systemSwipe : [], wait: 8)
         app.buttons["Search"].tap()
         sleep(3)
-        shot("swipe-0-search")
-        drag(from: (0.0, 0.5), to: (0.6, 0.5), picture: "swipe-1-held")
+        shot("\(p)-0-search")
+        drag(from: (0.0, 0.5), to: (0.6, 0.5), picture: "\(p)-1-held")
         usleep(150_000)
-        shot("swipe-2-just-after")
+        shot("\(p)-2-just-after")
         sleep(1)
-        shot("swipe-3-settled")
+        shot("\(p)-3-settled")
+        if system {
+            DebugMark.write("quick swipe back, finger still moving when it lifts")
+            flickBack(y: 0.5)
+            burst("\(p)-3a-quick-after")
+            sleep(1)
+            shot("\(p)-3b-quick-settled")
+        }
         // Straight after a swipe back, does the feed scroll?
         drag(from: (0.5, 0.7), to: (0.5, 0.3))
-        shot("swipe-4-scrolled")
+        shot("\(p)-4-scrolled")
+        if system {
+            DebugMark.write("to Search and back a second time")
+            app.buttons["Search"].tap()
+            sleep(3)
+            flickBack(y: 0.5)
+            burst("\(p)-5-second-after")
+            sleep(1)
+            shot("\(p)-6-second-settled")
+        }
     }
 
     // MARK: Haptics and settings
@@ -289,52 +352,186 @@ final class GestureTests: XCTestCase {
     /// The keyboard in a chat, on a stand-in for the messages list and a chat (tests/ui/pages/dm.html):
     /// the bar leaves in step with the list, the page ends at the keyboard, dragging the messages down
     /// into the keyboard or flicking the message box down puts it away, and it leaves with a swipe back.
-    func testKeyboard() {
-        DebugMark.path = "\(out)/keyboard.log"
-        launch("keyboard", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"], wait: 4)
-        shot("kb-0-list")
+    func testKeyboard() { keyboardRun("kb", log: "keyboard", system: false) }
+
+    /// The same with the system's swipe (Settings > Lab, "iPhone's own swipe back"). The keyboard goes
+    /// down the moment a swipe back begins, as with the app's own swipe.
+    func testKeyboardSystem() { keyboardRun("kbs", log: "keyboard-system", system: true) }
+
+    private func keyboardRun(_ p: String, log: String, system: Bool) {
+        DebugMark.path = "\(out)/\(log).log"
+        launch(log, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"] + (system ? systemSwipe : []), wait: 4)
+        shot("\(p)-0-list")
         DebugMark.write("tap a chat in the list")
         point(0.5, 0.30).tap()
         usleep(120_000)
-        shot("kb-1-just-tapped")
+        shot("\(p)-1-just-tapped")
         sleep(1)
-        shot("kb-2-chat")
+        shot("\(p)-2-chat")
         DebugMark.write("tap the message box")
         point(0.4, 0.925).tap()
         sleep(2)
-        shot("kb-3-keyboard-up")
+        shot("\(p)-3-keyboard-up")
         DebugMark.write("drag the messages down into the keyboard")
-        drag(from: (0.5, 0.35), to: (0.5, 0.80), picture: "kb-4-dragging")
+        drag(from: (0.5, 0.35), to: (0.5, 0.80), picture: "\(p)-4-dragging")
         sleep(1)
-        shot("kb-5-after-drag")
+        shot("\(p)-5-after-drag")
         DebugMark.write("tap the message box again")
         point(0.4, 0.925).tap()
         sleep(2)
-        shot("kb-6-keyboard-again")
+        shot("\(p)-6-keyboard-again")
         DebugMark.write("flick the message box down")
         drag(from: (0.4, 0.555), to: (0.4, 0.68))
         sleep(1)
-        shot("kb-7-after-flick")
+        shot("\(p)-7-after-flick")
+        DebugMark.write("tap the message box, then a short swipe down over the messages that stops well above the box")
+        point(0.4, 0.925).tap()
+        sleep(2)
+        drag(from: (0.5, 0.25), to: (0.5, 0.40))
+        sleep(1)
+        shot("\(p)-7a-short-swipe")
+        DebugMark.write("a swipe down over the messages that ends on the box")
+        drag(from: (0.5, 0.35), to: (0.5, 0.585))
+        sleep(1)
+        shot("\(p)-7b-swipe-onto-box")
         DebugMark.write("tap the message box, then start a swipe back and call it off")
         point(0.4, 0.925).tap()
         sleep(2)
-        drag(from: (0.0, 0.3), to: (0.25, 0.3), picture: "kb-8a-short-swipe-held")
+        drag(from: (0.0, 0.3), to: (0.25, 0.3), picture: "\(p)-8a-short-swipe-held")
         sleep(1)
-        shot("kb-8b-called-off")
+        shot("\(p)-8b-called-off")
         DebugMark.write("swipe back out of the chat")
-        drag(from: (0.0, 0.3), to: (0.6, 0.3), picture: "kb-8-swipe-held")
+        drag(from: (0.0, 0.3), to: (0.6, 0.3), picture: "\(p)-8-swipe-held")
         usleep(150_000)
-        shot("kb-9-just-after")
+        shot("\(p)-9-just-after")
         sleep(1)
-        shot("kb-10-list-again")
+        shot("\(p)-10-list-again")
+        if system {
+            DebugMark.write("quick swipe back, finger still moving when it lifts")
+            flickBack()
+            burst("\(p)-10a-quick-after")
+            sleep(1)
+            shot("\(p)-10b-quick-settled")
+        }
         DebugMark.write("tap the search box in the list, where the bar is showing")
         point(0.75, 0.095).tap()
         sleep(2)
-        shot("kb-11-search-keyboard")
+        shot("\(p)-11-search-keyboard")
         DebugMark.write("drag the list down into the keyboard")
         drag(from: (0.5, 0.30), to: (0.5, 0.85))
         sleep(1)
-        shot("kb-12-search-after")
+        shot("\(p)-12-search-after")
+        if system {
+            DebugMark.write("a second time: into a chat, keyboard up, short swipe called off, type, quick swipe out")
+            point(0.5, 0.30).tap()
+            sleep(2)
+            point(0.4, 0.925).tap()
+            sleep(2)
+            shot("\(p)-13-second-keyboard-up")
+            drag(from: (0.0, 0.3), to: (0.25, 0.3))
+            sleep(1)
+            shot("\(p)-14-second-called-off")
+            // A tap where the keyboard's letters are: if the keyboard is still up and the box still has the typing, a letter arrives.
+            point(0.5, 0.80).tap()
+            sleep(1)
+            shot("\(p)-15-second-typed")
+            flickBack()
+            burst("\(p)-16-second-after")
+            sleep(1)
+            shot("\(p)-17-second-list")
+            DebugMark.write("into a chat once more, no keyboard, swipe out held and quick")
+            point(0.5, 0.30).tap()
+            sleep(2)
+            drag(from: (0.0, 0.3), to: (0.5, 0.3), picture: "\(p)-18-no-keyboard-held")
+            sleep(1)
+            flickBack()
+            sleep(1)
+            shot("\(p)-19-list")
+        }
+    }
+
+    /// For a video of the motion (tests/probes/batch-record.sh): a chat, the keyboard comes up with a
+    /// tap on the message box, goes down with a flick on the box, comes up again, and a swipe back.
+    func testKeyboardRise() { keyboardRiseRun("rise", system: false) }
+    func testKeyboardRiseSystem() { keyboardRiseRun("rises", system: true) }
+
+    private func keyboardRiseRun(_ p: String, system: Bool) {
+        DebugMark.path = "\(out)/\(p).log"
+        launch(p, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES", "-keyboardTrace", "YES"] + (system ? systemSwipe : []), wait: 4)
+        point(0.5, 0.30).tap()
+        sleep(2)
+        DebugMark.write("tap the message box")
+        point(0.4, 0.925).tap()
+        sleep(2)
+        shot("\(p)-1-up")
+        DebugMark.write("flick the message box down")
+        drag(from: (0.4, 0.555), to: (0.4, 0.68))
+        sleep(2)
+        DebugMark.write("tap the message box")
+        point(0.4, 0.925).tap()
+        sleep(2)
+        DebugMark.write("swipe back")
+        flickBack()
+        sleep(2)
+        shot("\(p)-2-list")
+    }
+
+    /// The Lab switch "iPhone's own swipe back". Switched on in Settings, the page starts afresh and
+    /// the system runs the swipe back. Switched off again, the app's own swipe is back. The log says
+    /// which swipe ran each time. The switch is left off at the end.
+    func testLabSwitch() {
+        DebugMark.path = "\(out)/labswitch.log"
+        launch("labswitch", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-storedSwipe"], wait: 4)
+        func flipSwitch(_ picture: String) {
+            app.buttons["Unhooked settings"].tap()
+            sleep(2)
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lab")).firstMatch.tap()
+            sleep(1)
+            app.switches["iPhone's own swipe back"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            sleep(1)
+            shot(picture)
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(1)
+            app.buttons["Done"].tap()
+            sleep(4)
+        }
+        func intoChatAndBack(_ picture: String) {
+            point(0.5, 0.30).tap()
+            sleep(2)
+            flickBack()
+            sleep(2)
+            shot(picture)
+        }
+        DebugMark.write("as the app starts: into a chat and swipe back")
+        intoChatAndBack("labswitch-0-start")
+        DebugMark.write("switch flipped in the Lab, Settings closed")
+        flipSwitch("labswitch-1-lab-on")
+        shot("labswitch-2-page-again")
+        DebugMark.write("into a chat and swipe back")
+        intoChatAndBack("labswitch-3-after-swipe")
+        DebugMark.write("switch flipped back in the Lab, Settings closed")
+        flipSwitch("labswitch-4-lab-off")
+        DebugMark.write("into a chat and swipe back")
+        intoChatAndBack("labswitch-5-after-swipe")
+    }
+
+    /// Looking into when the system lets a swipe back out of a chat go through with the keyboard up:
+    /// swipes at several speeds and lengths, the log says for each how it ended.
+    func testSystemFlicks() {
+        DebugMark.path = "\(out)/flicks.log"
+        launch("flicks", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"] + systemSwipe, wait: 4)
+        for (speed, far, rest) in [(1200.0, 0.75, 0.0), (2500.0, 0.75, 0.0), (5000.0, 0.9, 0.0), (600.0, 0.9, 0.0), (1200.0, 0.75, 0.0), (600.0, 0.9, 0.5)] {
+            // On the list this opens a chat. In a chat it lands on a message and does nothing.
+            point(0.5, 0.30).tap()
+            sleep(2)
+            // In a chat without keyboard this is the message box. With the keyboard up it lands on the keyboard.
+            point(0.4, 0.925).tap()
+            sleep(2)
+            DebugMark.write("swipe back at \(Int(speed)) pt/s to \(far), resting \(rest) s")
+            point(0.0, 0.3).press(forDuration: 0.05, thenDragTo: point(far, 0.3), withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: rest)
+            sleep(2)
+        }
+        shot("flicks-end")
     }
 
     /// Settings: the Lab and About are screens of their own, and calls are a switch in the Lab.
@@ -426,10 +623,11 @@ final class GestureTests: XCTestCase {
         sleep(1)
         shot("call-out-4-muted")
         DebugMark.write("mute shows as muted=\(app.buttons["Unmute"].firstMatch.exists)")
-        app.buttons["Instagram call page"].firstMatch.tap()
+        app.buttons["Hide call"].firstMatch.tap()
         sleep(1)
-        shot("call-out-5-instagram-page")
-        app.buttons["Unhooked call screen"].firstMatch.tap()
+        shot("call-out-5-hidden")
+        DebugMark.write("bar to come back shown=\(app.buttons["Back to call"].firstMatch.exists), End out of reach=\(!end.isHittable)")
+        app.buttons["Back to call"].firstMatch.tap()
         sleep(1)
         end.tap()
         sleep(2)

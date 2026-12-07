@@ -13,7 +13,7 @@ function draw(){
   var holder=document.getElementById('page');
   holder.innerHTML=chat?CHAT:LIST;
   if(chat){var l=document.getElementById('list'); l.scrollTop=l.scrollHeight;
-    var b=document.getElementById('box'); b.addEventListener('focus',function(){say('box focus')}); b.addEventListener('blur',function(){say('box blur')});}
+    var b=document.getElementById('box'); b.addEventListener('focus',function(){say('box focus')}); b.addEventListener('blur',function(){say('box blur')}); b.addEventListener('input',function(){say('box holds '+b.textContent.length+' letters')});}
   say(chat?'chat drawn':'list drawn');
 }
 // Like Instagram: the address changes at once, the new page is drawn a moment later.
