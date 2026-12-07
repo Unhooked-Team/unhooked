@@ -301,6 +301,11 @@ final class RuleStore {
     }
 
     private static func resolve(_ file: RuleFile, defaults: UserDefaults) -> ActiveRules {
+        #if DEBUG
+        let useSavedProfile = defaults.string(forKey: "testPage") == nil
+        #else
+        let useSavedProfile = true
+        #endif
         var rules = ActiveRules(home: file.home,
                                 hide: [],
                                 pages: [],
@@ -319,8 +324,8 @@ final class RuleStore {
                                 callButton: defaults.bool(forKey: "extra.callsBeta"),
                                 messagesOnly: defaults.bool(forKey: "extra.messagesOnly")
                                     || defaults.string(forKey: "limit.messagesOnlyDay") == UsageTracker.today,
-                                profilePath: defaults.string(forKey: "bar.profilePath") ?? "",
-                                avatar: defaults.string(forKey: "bar.avatar") ?? "")
+                                profilePath: useSavedProfile ? (defaults.string(forKey: "bar.profilePath") ?? "") : "",
+                                avatar: useSavedProfile ? (defaults.string(forKey: "bar.avatar") ?? "") : "")
         for block in file.blocks where isOn(block, defaults: defaults) {
             rules.hide += block.hide ?? []
             rules.pages += block.pages ?? []

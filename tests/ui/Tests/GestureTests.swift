@@ -79,6 +79,26 @@ final class GestureTests: XCTestCase {
 
     private let systemSwipe = ["-extra.systemSwipe", "YES"]
 
+    private var fixtureInboxRow: XCUIElement {
+        app.webViews.firstMatch.descendants(matching: .any)["Chat 3"].firstMatch
+    }
+
+    /// Wait for the local inbox and its replacement chat to finish drawing before sending gestures.
+    private func openFixtureChat() -> XCUIElement? {
+        let row = fixtureInboxRow
+        guard row.waitForExistence(timeout: 20) else {
+            XCTFail("The local inbox did not load")
+            return nil
+        }
+        row.tap()
+        let lastMessage = app.webViews.firstMatch.descendants(matching: .any)["Message 40"].firstMatch
+        guard lastMessage.waitForExistence(timeout: 8) else {
+            XCTFail("The fixture did not open its chat")
+            return nil
+        }
+        return lastMessage
+    }
+
     func testPageWatchdog() {
         let log = URL(fileURLWithPath: "\(out)/page-watchdog.log")
         launch("page-watchdog", page: "page-watchdog.html", path: "/watchdog/", extra: ["-watchPageTrace", "YES"], wait: 0)
@@ -306,6 +326,30 @@ final class GestureTests: XCTestCase {
     /// The same with the system's swipe (Settings > Lab, "iPhone's own swipe back").
     func testSwipeBackSystem() { swipeBackRun("swipes", system: true) }
 
+    func testFixtureSwipeBackApp() { fixtureSwipeBack("fixture-swipe-app", system: false) }
+    func testFixtureSwipeBackSystem() { fixtureSwipeBack("fixture-swipe-system", system: true) }
+
+    private func fixtureSwipeBack(_ name: String, system: Bool) {
+        launch(name, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES"] + (system ? systemSwipe : []))
+        guard let message = openFixtureChat() else { return }
+
+        drag(from: (0.0, 0.3), to: (0.20, 0.3), picture: "\(name)-1-held")
+        if message.exists {
+            shot("\(name)-2-short-cancelled")
+        } else {
+            // The system can complete a short swipe. Reopen the chat to measure the flick separately.
+            XCTAssertTrue(system, "The app's own swipe should cancel a short drag")
+            XCTAssertTrue(fixtureInboxRow.waitForExistence(timeout: 5))
+            shot("\(name)-2-short-completed")
+            guard openFixtureChat() != nil else { return }
+        }
+
+        flickBack()
+        burst("\(name)-3-after-flick", count: 3)
+        XCTAssertTrue(fixtureInboxRow.waitForExistence(timeout: 5))
+        shot("\(name)-4-settled")
+    }
+
     private func swipeBackRun(_ p: String, system: Bool) {
         DebugMark.path = "\(out)/\(p).log"
         launch(p, extra: system ? systemSwipe : [], wait: 8)
@@ -385,8 +429,7 @@ final class GestureTests: XCTestCase {
 
     func testKeyboardSwipeDown() {
         launch("keyboard-swipe-down", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"])
-        point(0.5, 0.30).tap()
-        sleep(1)
+        guard openFixtureChat() != nil else { return }
         let keyboard = app.keyboards.firstMatch
 
         func focus() {
