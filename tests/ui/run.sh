@@ -13,7 +13,10 @@ xcodebuild -project Unhooked.xcodeproj -scheme Unhooked -configuration Debug -sd
 grep -E "error:|BUILD" /tmp/unhooked-build.log | head -20 >> "$OUT/status.txt"
 grep -q "BUILD SUCCEEDED" /tmp/unhooked-build.log || { mkdir -p tests/ui/out; cp "$OUT/status.txt" tests/ui/out/status.txt; echo DONE >> tests/ui/out/status.txt; exit 1; }
 xcrun simctl boot 'iPhone 17' >/dev/null 2>&1
-xcrun simctl install 'iPhone 17' /tmp/unhooked-dd/Build/Products/Debug-iphonesimulator/Unhooked.app
+UNHOOKED_APP=/tmp/unhooked-dd/Build/Products/Debug-iphonesimulator/Unhooked.app
+TEST_RUNNER_UNHOOKED_APP_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$UNHOOKED_APP/Info.plist") || exit 1
+export TEST_RUNNER_UNHOOKED_APP_ID
+xcrun simctl install 'iPhone 17' "$UNHOOKED_APP"
 ONLY=""
 [ -n "$1" ] && ONLY="-only-testing:GestureTests/GestureTests/$1"
 xcodebuild test -project tests/ui/GestureTests.xcodeproj -scheme GestureTests -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath /tmp/unhooked-ui-dd $ONLY > /tmp/unhooked-uitest.log 2>&1

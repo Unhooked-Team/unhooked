@@ -24,7 +24,43 @@
     // Instagram opens the window empty and gives it its content afterwards. Same here.
     var w = window.open('', '', 'height=600,width=400');
     if (!w) { document.title = 'blocked'; return; }
-    setTimeout(function () { w.document.open(); w.document.write(CALL_PAGE.replace('KIND', kind)); w.document.close(); }, 300);
+    setTimeout(function () {
+      w.document.open(); w.document.write(CALL_PAGE.replace('KIND', kind)); w.document.close();
+      if (kind === 'video') w.document.getElementById('go').addEventListener('click', function () { showVideo(w); });
+    }, 300);
+  }
+  function showVideo(w) {
+    var doc = w.document, stage = doc.getElementById('live');
+    function player(base, accent) {
+      var canvas = doc.createElement('canvas'), video = doc.createElement('video');
+      canvas.width = 480; canvas.height = 640;
+      var paint = canvas.getContext('2d'), offset = 0;
+      w.setInterval(function () {
+        paint.fillStyle = base; paint.fillRect(0, 0, 480, 640);
+        paint.fillStyle = accent; paint.fillRect(80 + offset++ % 80, 175, 240, 280);
+      }, 80);
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = canvas.captureStream(12);
+      video.style.cssText = 'width:260px;height:340px;display:block';
+      return video;
+    }
+    var remote = player('#173c43', '#61b9ac');
+    var own = player('#432e59', '#b69ad3');
+    var preview = doc.createElement('button');
+    preview.setAttribute('aria-label', 'Your video, microphone on');
+    preview.appendChild(own);
+    own.style.width = '34px'; own.style.height = '60px';
+    var camera = doc.createElement('button');
+    camera.setAttribute('aria-label', 'Turn off camera');
+    camera.textContent = 'Camera';
+    camera.onclick = function () {
+      preview.hidden = !preview.hidden;
+      camera.setAttribute('aria-label', preview.hidden ? 'Turn on camera' : 'Turn off camera');
+    };
+    stage.append(camera, remote, preview);
+    remote.play().catch(function () {});
+    own.play().catch(function () {});
   }
   document.getElementById('audio').onclick = function () { openCall('audio'); };
   document.getElementById('video').onclick = function () { openCall('video'); };

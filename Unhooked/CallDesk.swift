@@ -82,6 +82,7 @@ struct CallPage: Equatable {
     var speaker = true
     /// How many moving pictures the page shows. 0 in an audio call.
     var videos = 0
+    var videoLayout = false
     /// A short line from Instagram's page, such as "Calling..." or the call time. Empty when none was found.
     var status = ""
 }
@@ -203,8 +204,8 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
         let view = desk()
         #if DEBUG
         // Testing aid: "-deskPage <html file>" gives the copy a page of our own instead of Instagram.
-        if let file = UserDefaults.standard.string(forKey: "deskPage"),
-           let html = try? String(contentsOfFile: file, encoding: .utf8) {
+        if let file = UserDefaults.standard.string(forKey: "deskPage") {
+            let html = (try? String(contentsOfFile: file, encoding: .utf8)) ?? "<p>Local call fixture could not be read.</p>"
             view.loadHTMLString(html, baseURL: url)
             return
         }
@@ -308,6 +309,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.hasSpeaker = body["hasSpeaker"] as? Bool ?? false
             page.speaker = body["speaker"] as? Bool ?? true
             page.videos = body["videos"] as? Int ?? 0
+            page.videoLayout = body["videoLayout"] as? Bool ?? false
             page.status = body["status"] as? String ?? ""
             if model?.callPage != page { model?.callPage = page }
             // The choice between audio and video was already made, so Instagram's "Start call" is pressed at once.
@@ -648,7 +650,7 @@ extension CallDesk {
         // Your own picture is 34 by 60 points up in the corner. It is shown about three times as
         // big, growing down and to the left from where it sits, so nothing else moves.
         var mine = document.querySelector('button[aria-label^="Your video"]');
-        if (mine) {
+        if (mine && !document.documentElement.hasAttribute('data-unhooked-video-layout')) {
           // (The picture itself, not the box around it: that one also holds an arrow, which grew along.)
           var box = mine;
           if (box.style.transform !== 'scale(2.8)') {
@@ -670,6 +672,80 @@ extension CallDesk {
         }
       }
 
+      var videoStyle, videoViewport, savedViewport;
+      var videoTiles = [], videoParents = [];
+      // Restyle the original players in place. Leave group calls and ambiguous feeds on the old layout.
+      function layOutVideo(players, connected, cameraOn) {
+        var own = players.filter(function (v) { return v.closest('[aria-label^="Your video" i]'); });
+        var remote = players.filter(function (v) { return own.indexOf(v) < 0; });
+        // A lone unlabelled player could still be the local camera while the other person joins.
+        var knownRemote = remote.length === 1 && (own.length === 1 || (own.length === 0 && cameraOn === false));
+        var tiles = connected && knownRemote ? remote.concat(own) : [];
+        var root = document.documentElement;
+        if (tiles.length === videoTiles.length && tiles.every(function (v, i) { return v === videoTiles[i]; })) {
+          return tiles.length > 0;
+        }
+        videoTiles.forEach(function (v) { v.removeAttribute('data-unhooked-video-tile'); });
+        videoParents.forEach(function (p) { p.removeAttribute('data-unhooked-video-parent'); });
+        videoTiles = tiles;
+        videoParents = [];
+        if (!tiles.length) {
+          root.removeAttribute('data-unhooked-video-layout');
+          if (videoViewport) videoViewport.content = savedViewport;
+          return false;
+        }
+        if (!videoStyle) {
+          videoStyle = document.createElement('style');
+          videoStyle.textContent = `
+            html[data-unhooked-video-layout], html[data-unhooked-video-layout] body {
+              background: #101013 !important; overflow: hidden !important;
+            }
+            html[data-unhooked-video-layout] body * { visibility: hidden !important; }
+            html[data-unhooked-video-layout] [data-unhooked-video-parent] {
+              transform: none !important; filter: none !important; perspective: none !important;
+              contain: none !important; will-change: auto !important; clip-path: none !important;
+              overflow: visible !important; opacity: 1 !important; z-index: auto !important;
+            }
+            html[data-unhooked-video-layout] video[data-unhooked-video-tile] {
+              visibility: visible !important; position: fixed !important; margin: 0 !important;
+              transform: none !important; clip-path: none !important; opacity: 1 !important;
+              max-width: none !important; max-height: none !important; pointer-events: none !important;
+              background: #101013 !important;
+            }
+            html[data-unhooked-video-layout] video[data-unhooked-video-tile="remote"] {
+              inset: 0 !important; width: 100vw !important; height: 100dvh !important;
+              object-fit: contain !important; z-index: 1 !important;
+            }
+            html[data-unhooked-video-layout] video[data-unhooked-video-tile="self"] {
+              inset: auto 12px 12px auto !important; width: 94px !important; height: 132px !important;
+              object-fit: cover !important; z-index: 2 !important; border-radius: 16px !important;
+              border: 1px solid #ffffff44 !important; box-sizing: border-box !important;
+            }`;
+          document.head.appendChild(videoStyle);
+        }
+        if (!root.hasAttribute('data-unhooked-video-layout')) {
+          videoViewport = document.querySelector('meta[name="viewport"]');
+          if (!videoViewport) {
+            videoViewport = document.createElement('meta');
+            videoViewport.name = 'viewport';
+            document.head.appendChild(videoViewport);
+          }
+          savedViewport = videoViewport.content || 'width=device-width, user-scalable=no';
+          videoViewport.content = 'width=device-width, initial-scale=1, user-scalable=no';
+          root.setAttribute('data-unhooked-video-layout', '');
+        }
+        tiles.forEach(function (v, i) {
+          v.setAttribute('data-unhooked-video-tile', i === 0 ? 'remote' : 'self');
+          for (var p = v.parentElement; p && p !== root; p = p.parentElement) {
+            if (videoParents.indexOf(p) < 0) {
+              p.setAttribute('data-unhooked-video-parent', '');
+              videoParents.push(p);
+            }
+          }
+        });
+        return true;
+      }
+
       var found = {};
       var last = '', lastDump = '';
       function read() {
@@ -681,19 +757,23 @@ extension CallDesk {
           if (k && !found[k]) found[k] = list[i];
         }
         var videos = 0;
+        var players = [];
         var all = document.querySelectorAll('video');
         for (var j = 0; j < all.length; j++) {
           var r = all[j].getBoundingClientRect();
           if (all[j].videoWidth > 0 && r.width > 60 && r.height > 60) videos++;
+          if (all[j].videoWidth > 0 && r.width > 10 && r.height > 10) players.push(all[j]);
         }
         var texts = shortTexts(60);
+        var cameraOn = found.video ? isOn(found.video) : null;
+        var videoLayout = layOutVideo(players, !!found.end, cameraOn);
         if (found.end) findOuts();
         sendOut();
         var state = { type: 'callState', canStart: !!found.start && !found.end, canEnd: !!found.end,
                       hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
-                      hasVideo: !!found.video, video: found.video ? isOn(found.video) : null,
+                      hasVideo: !!found.video, video: cameraOn,
                       hasSpeaker: !!outs, speaker: outWant !== 'receiver',
-                      videos: videos, status: statusLine(texts) };
+                      videos: videos, videoLayout: videoLayout, status: statusLine(texts) };
         // The call is on: Unhooked shows its own row of buttons at the bottom, which press these.
         // Instagram's own row is made see-through (not removed: it still has to be found and pressed).
         if (found.end && !window.__unhookedOutputs && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
@@ -765,7 +845,7 @@ extension CallDesk {
       // Shrink the page until all of it is on screen.
       var fits = 0;
       function fit() {
-        if (fits >= 4 || !document.body || !document.head) return;
+        if (fits >= 4 || !document.body || !document.head || videoTiles.length) return;
         var min = 0, max = window.innerWidth;
         var all = document.body.querySelectorAll('*');
         for (var i = 0; i < all.length && i < 4000; i++) {

@@ -10,7 +10,7 @@ import XCTest
 /// Most tests use small pages of our own (tests/ui/pages) shown under an Instagram address, so the
 /// layout is known and nothing in the account is touched. Only the feed tests open the real feed.
 final class GestureTests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "com.panagisxydis.unhooked")
+    private let app = XCUIApplication(bundleIdentifier: ProcessInfo.processInfo.environment["UNHOOKED_APP_ID"] ?? "com.panagisxydis.unhooked")
     private let out = ProcessInfo.processInfo.environment["UNHOOKED_UI_OUT"] ?? "/tmp/unhooked-ui"
     private var pages: String { ProcessInfo.processInfo.environment["UNHOOKED_PAGES"] ?? "/tmp/unhooked-ui-pages" }
 
@@ -716,6 +716,34 @@ final class GestureTests: XCTestCase {
         app.buttons["End"].tap()
         XCTAssertTrue(app.staticTexts["Call ended"].exists)
         shot("video-call-layout-3-ended")
+    }
+
+    func testVideoCallInApp() {
+        launch("video-call-in-app", page: "chat.html", path: "/direct/t/123/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES"], wait: 0)
+        let call = app.webViews.buttons["Call"].firstMatch
+        guard call.waitForExistence(timeout: 12) else { XCTFail("Local call button missing"); return }
+        call.tap()
+        app.buttons["Video call"].firstMatch.tap()
+        let header = app.staticTexts["call-video-header"]
+        guard header.waitForExistence(timeout: 16) else { XCTFail("Video layout did not open"); return }
+        shot("video-call-in-app-1-connected")
+        app.buttons["Camera off"].tap()
+        app.buttons["Mute"].tap()
+        XCTAssertTrue(app.buttons["Camera on"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: 5))
+        XCTAssertTrue(header.exists)
+        shot("video-call-in-app-2-camera-off")
+        app.buttons["Hide call"].tap()
+        XCTAssertTrue(app.buttons["Back to call"].waitForExistence(timeout: 5))
+        shot("video-call-in-app-3-hidden")
+        app.buttons["Back to call"].tap()
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        app.buttons["Camera on"].tap()
+        XCTAssertTrue(app.buttons["Camera off"].waitForExistence(timeout: 5))
+        shot("video-call-in-app-4-returned")
+        app.buttons["End"].tap()
+        XCTAssertTrue(header.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(call.waitForExistence(timeout: 5))
     }
 
     /// Calling out of a chat. Both pages are our own stand-ins: nobody is rung and no chat is opened.

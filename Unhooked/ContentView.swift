@@ -206,8 +206,7 @@ struct ContentView: View {
 ///
 /// Instagram's call page is made for computers. So while it can, Unhooked shows its own call screen on
 /// top and works Instagram's buttons from there (see "call window" in CallDesk). Instagram's page stays
-/// one tap away, and it is what shows whenever Unhooked's screen cannot do the job (a video call, or a
-/// page whose buttons were not recognised).
+/// underneath. When the video feeds can be recognised, that same web view fits inside the call screen.
 struct PopupWindow: View {
     @ObservedObject var model: WebModel
     let webView: WKWebView
@@ -221,11 +220,15 @@ struct PopupWindow: View {
         let waiting = settingUp && !page.canEnd
         // A call without pictures shows Unhooked's own screen all the way through: Instagram's page
         // for it is made for a computer and looks like a web page.
-        let own = waiting || (page.canEnd && page.videos == 0)
+        let own = waiting || (page.canEnd && page.videos == 0 && !page.videoLayout)
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             PopupWebView(webView: webView)
-                .ignoresSafeArea(.container, edges: .bottom)
+                .ignoresSafeArea(.container, edges: page.videoLayout ? [] : .bottom)
+                .clipShape(RoundedRectangle(cornerRadius: page.videoLayout ? 26 : 0))
+                .padding(.horizontal, page.videoLayout ? 16 : 0)
+                .padding(.top, page.videoLayout ? 58 : 0)
+                .padding(.bottom, page.videoLayout ? 94 : 0)
                 .accessibilityHidden(own)
             if own {
                 CallScreen(peer: model.callPeer, page: page, press: { model.calls.press($0) }, end: hangUp)
@@ -265,6 +268,13 @@ struct PopupWindow: View {
                         .background(.black.opacity(0.45), in: Circle())
                 }
                 .accessibilityLabel("Hide call")
+                if page.videoLayout {
+                    Text(model.callPeer.name.isEmpty ? "Video call" : model.callPeer.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .foregroundStyle(.white)
+                        .accessibilityIdentifier("call-video-header")
+                }
                 Spacer()
             }
             .padding(.horizontal, 12)
