@@ -655,6 +655,26 @@ final class GestureTests: XCTestCase {
 
     // MARK: Calls
 
+    func testVideoCallLayout() {
+        launch("video-call-layout", page: "plain.html", extra: ["-videoCallLayout", "YES"], wait: 0)
+        let cameraOff = app.buttons["Camera off"]
+        XCTAssertTrue(cameraOff.waitForExistence(timeout: 10))
+        shot("video-call-layout-1-video")
+        cameraOff.tap()
+        app.buttons["Mute"].tap()
+        app.buttons["Speaker off"].tap()
+        shot("video-call-layout-2-controls-off")
+        app.buttons["Hide call"].tap()
+        XCTAssertFalse(app.buttons["End"].exists)
+        app.buttons["Back to call"].tap()
+        XCTAssertTrue(app.buttons["Camera on"].exists)
+        XCTAssertTrue(app.buttons["Unmute"].exists)
+        XCTAssertTrue(app.buttons["Speaker on"].exists)
+        app.buttons["End"].tap()
+        XCTAssertTrue(app.staticTexts["Call ended"].exists)
+        shot("video-call-layout-3-ended")
+    }
+
     /// Calling out of a chat. Both pages are our own stand-ins: nobody is rung and no chat is opened.
     /// Call button in the chat -> "Audio call" -> the unseen copy presses the call button -> call window shows.
     func testCallOut() {
