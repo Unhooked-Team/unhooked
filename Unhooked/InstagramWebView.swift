@@ -32,7 +32,7 @@ struct InstagramWebView: UIViewRepresentable {
         configuration.websiteDataStore = .default()
         #if DEBUG
         // Testing aid: "-freshSession YES" starts logged out without touching the saved login.
-        if UserDefaults.standard.bool(forKey: "freshSession") {
+        if UserDefaults.standard.bool(forKey: "freshSession") || UserDefaults.standard.string(forKey: "testPage") != nil {
             configuration.websiteDataStore = .nonPersistent()
         }
         #endif
@@ -96,7 +96,7 @@ struct InstagramWebView: UIViewRepresentable {
         // Testing aid: "-testPage <html file> -testPath /some/path/" shows a page of our own under an
         // Instagram address, so gestures can be tested on a known layout without touching the account.
         if let file = UserDefaults.standard.string(forKey: "testPage") {
-            testPage = try? String(contentsOfFile: file, encoding: .utf8)
+            testPage = (try? String(contentsOfFile: file, encoding: .utf8)) ?? "<p>Local test page could not be read.</p>"
         }
         #endif
         if let testPage {

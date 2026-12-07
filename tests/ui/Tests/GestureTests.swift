@@ -11,7 +11,7 @@ import XCTest
 /// layout is known and nothing in the account is touched. Only the feed tests open the real feed.
 final class GestureTests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.panagisxydis.unhooked")
-    private let out = "/tmp/unhooked-ui"
+    private let out = ProcessInfo.processInfo.environment["UNHOOKED_UI_OUT"] ?? "/tmp/unhooked-ui"
     private var pages: String { ProcessInfo.processInfo.environment["UNHOOKED_PAGES"] ?? "/tmp/unhooked-ui-pages" }
 
     override func setUp() {
@@ -23,7 +23,7 @@ final class GestureTests: XCTestCase {
 
     private func launch(_ name: String, page: String? = nil, path: String = "/", extra: [String] = [], wait: UInt32 = 3) {
         let log = "\(out)/\(name).log"
-        try? FileManager.default.removeItem(atPath: log)
+        try? Data().write(to: URL(fileURLWithPath: log))
         var arguments = ["-skipIntro", "YES", "-eventLog", log] + extra
         // Which swipe back is in use is said outright, so that a test does not depend on what an
         // earlier one left in the app's settings. "-storedSwipe" leaves it to the settings.
@@ -77,6 +77,30 @@ final class GestureTests: XCTestCase {
     }
 
     private let systemSwipe = ["-extra.systemSwipe", "YES"]
+
+    func testPageWatchdog() {
+        let log = URL(fileURLWithPath: "\(out)/page-watchdog.log")
+        launch("page-watchdog", page: "page-watchdog.html", path: "/watchdog/", extra: ["-watchPageTrace", "YES"], wait: 0)
+        guard logContains("PAGE PROBE OK: 0 chars, 1 media", in: log, within: 35) else {
+            XCTFail("The watchdog did not report the painted fixture")
+            return
+        }
+        shot("page-watchdog-1-painted")
+        point(0.5, 0.54).tap()
+        XCTAssertTrue(logContains("PAGE DID NOT ANSWER in 4 s", in: log, within: 24))
+        XCTAssertTrue(logContains("PAGE PROBE ANSWERED LATE: 0 chars, 0 media", in: log, within: 12))
+        XCTAssertTrue(logContains("PAGE LOOKS EMPTY: 0 chars, 0 media", in: log, within: 3))
+        shot("page-watchdog-2-blank")
+    }
+
+    private func logContains(_ line: String, in log: URL, within seconds: TimeInterval) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + seconds
+        repeat {
+            if let text = try? String(contentsOf: log, encoding: .utf8), text.contains(line) { return true }
+            usleep(100_000)
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return false
+    }
 
     // MARK: Pull down to reload, on known layouts
 

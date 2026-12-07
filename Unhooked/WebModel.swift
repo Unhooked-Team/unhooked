@@ -92,6 +92,10 @@ final class WebModel: ObservableObject {
         if defaults.bool(forKey: "openSettings") { showSettings = true }
         #endif
         keyboardWatcher = KeyboardWatcher(model: self)
+        #if DEBUG
+        // Local fixtures should never show the cached account photo.
+        if defaults.string(forKey: "testPage") != nil { return }
+        #endif
         // The bottom bar shows your picture from the first moment, as it was last seen.
         bar.profilePath = defaults.string(forKey: "bar.profilePath")
         bar.avatar = defaults.string(forKey: "bar.avatar").flatMap { URL(string: $0) }
@@ -164,23 +168,59 @@ final class WebModel: ObservableObject {
     }
 
     #if DEBUG
-    /// Testing aid for "everything went grey": every so often the page is asked what it shows. An
-    /// empty page, a page that does not answer, or an odd size goes into the phone's log.
+    /// Ask the page for counts and dimensions. No page text or address is logged.
     func watchPage() {
-        guard let webView else { return }
+        guard let webView, !webView.isLoading else { return }
         let frame = webView.frame
+        let viewSize = "web view \(Int(frame.width))x\(Int(frame.height))"
+        let started = ProcessInfo.processInfo.systemUptime
+        let ask = """
+        (() => {
+          const media = [...document.querySelectorAll('img, video, canvas, svg, iframe')].filter(el => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return rect.width >= 24 && rect.height >= 24 && rect.bottom > 0 && rect.right > 0 &&
+              rect.top < innerHeight && rect.left < innerWidth && style.visibility === 'visible' &&
+              Number(style.opacity) > 0;
+          }).length;
+          return { chars: (document.body?.innerText || '').trim().length, media,
+                   width: innerWidth, height: innerHeight };
+        })()
+        """
         var answered = false
-        let ask = "(document.body ? document.body.innerText.length : -1) + ' chars, ' + document.querySelectorAll('*').length + ' elements, ' + location.pathname + ', page ' + innerWidth + 'x' + innerHeight"
-        webView.evaluateJavaScript(ask) { result, error in
+        let record: (String) -> Void = { message in
+            PerfLog.write(message)
+            DebugLog.write(message)
+        }
+        webView.evaluateJavaScript(ask) { [weak self, weak webView] result, error in
             answered = true
-            let text = (result as? String) ?? "error \(error?.localizedDescription ?? "?")"
-            let chars = Int(text.prefix(while: { $0.isNumber || $0 == "-" })) ?? -1
-            if chars < 15 || frame.height < 200 {
-                PerfLog.write("PAGE LOOKS EMPTY: \(text), web view \(Int(frame.width))x\(Int(frame.height))")
+            guard let webView, self?.webView === webView, !webView.isLoading else { return }
+            if let error = error as NSError? {
+                record("PAGE PROBE ERROR: \(error.domain) \(error.code), \(viewSize)")
+                return
+            }
+            guard let page = result as? [String: Int], let chars = page["chars"], let media = page["media"],
+                  let width = page["width"], let height = page["height"] else {
+                record("PAGE PROBE ERROR: unexpected response, \(viewSize)")
+                return
+            }
+            let summary = "\(chars) chars, \(media) media, page \(width)x\(height), \(viewSize)"
+            if ProcessInfo.processInfo.systemUptime - started >= 4 {
+                record("PAGE PROBE ANSWERED LATE: \(summary)")
+            }
+            if frame.height < 200 || height < 200 {
+                record("PAGE VIEWPORT SHORT: \(summary)")
+            }
+            if chars < 15 && media == 0 {
+                record("PAGE LOOKS EMPTY: \(summary)")
+            } else if UserDefaults.standard.bool(forKey: "watchPageTrace") {
+                DebugLog.write("PAGE PROBE OK: \(summary)")
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            if !answered { PerfLog.write("PAGE DID NOT ANSWER in 4 s, web view \(Int(frame.width))x\(Int(frame.height))") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak webView] in
+            if !answered, let webView, self?.webView === webView, !webView.isLoading {
+                record("PAGE DID NOT ANSWER in 4 s, \(viewSize)")
+            }
         }
     }
     #endif

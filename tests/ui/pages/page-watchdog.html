@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page watchdog test</title>
+<style>
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #8a8c94; }
+  a { display: block; color: #204d80; }
+  svg { display: block; }
+</style>
+<a href="#blank" aria-label="Wait before showing the blank page">
+  <svg width="180" height="180" viewBox="0 0 180 180" aria-hidden="true">
+    <rect width="180" height="180" rx="24" fill="currentColor"/>
+    <circle cx="90" cy="90" r="40" fill="#d5edff"/>
+  </svg>
+</a>
+<script>
+  document.querySelector('a').addEventListener('click', event => {
+    event.preventDefault();
+    document.body.replaceChildren();
+    // Let the blank page paint, then delay the next health check across its timeout.
+    setTimeout(() => {
+      const end = performance.now() + 20000;
+      while (performance.now() < end) { }
+    }, 350);
+  });
+</script>
+</html>
