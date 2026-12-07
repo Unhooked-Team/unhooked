@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- Test page for the unseen "call desk" copy. It stands in for Instagram's computer site:
+     a chat header with Instagram's call button labels, and an "Incoming call" box that appears after a moment. -->
+<html><head><meta charset="utf-8"><title>desk</title></head>
+<body>
+<div id="header">
+  <div role="button" id="audio"><svg aria-label="Audio call" width="24" height="24"></svg></div>
+  <div role="button" id="video"><svg aria-label="Video call" width="24" height="24"></svg></div>
+</div>
+<script>
+  // The stand-in call window: wider than a phone, like Instagram's. First a "Start call" page, then the call itself.
+  var CALL_PAGE = '<meta name="viewport" content="width=device-width">' +
+    '<div style="width:900px;font:20px sans-serif;padding:40px"><h1>Call window: KIND</h1>' +
+    '<div id="lobby"><div role="button" id="go" style="padding:20px;background:#ccf;display:inline-block">Start call</div></div>' +
+    '<div id="live" style="display:none"><span id="clock">Calling...</span> ' +
+    '<div role="button" id="mic" aria-label="Mute microphone" style="display:inline-block;width:60px;height:60px;background:#cfc"></div> ' +
+    '<div role="button" id="end" aria-label="End call" style="display:inline-block;width:60px;height:60px;background:#fcc"></div></div></div>' +
+    '<scr' + 'ipt>' +
+    'document.getElementById("go").onclick=function(){document.getElementById("lobby").style.display="none";document.getElementById("live").style.display="block";document.title="call live";};' +
+    'document.getElementById("mic").onclick=function(){var on=this.getAttribute("aria-label")==="Mute microphone";this.setAttribute("aria-label",on?"Unmute microphone":"Mute microphone");this.style.background=on?"#999":"#cfc";};' +
+    'document.getElementById("end").onclick=function(){document.title="call ended";window.close();};' +
+    '</scr' + 'ipt>';
+  function openCall(kind) {
+    // Instagram opens the window empty and gives it its content afterwards. Same here.
+    var w = window.open('', '', 'height=600,width=400');
+    if (!w) { document.title = 'blocked'; return; }
+    setTimeout(function () { w.document.open(); w.document.write(CALL_PAGE.replace('KIND', kind)); w.document.close(); }, 300);
+  }
+  document.getElementById('audio').onclick = function () { openCall('audio'); };
+  document.getElementById('video').onclick = function () { openCall('video'); };
+  // An incoming call, a few seconds after the page opens. Only on the waiting page, not in a chat.
+  if (location.pathname.indexOf('/direct/inbox') === 0) {
+    setTimeout(function () {
+      var box = document.createElement('div');
+      box.setAttribute('role', 'dialog');
+      box.innerHTML = '<h2>Test Caller</h2><span>Incoming audio call...</span>' +
+        '<div role="button" id="no"><svg aria-label="Decline"></svg></div>' +
+        '<div role="button" id="yes"><svg aria-label="Join call"></svg></div>';
+      document.body.appendChild(box);
+      document.getElementById('no').onclick = function () { box.remove(); document.title = 'declined'; };
+      document.getElementById('yes').onclick = function () { box.remove(); openCall('incoming'); };
+    }, 4000);
+  }
+</script>
+</body></html>

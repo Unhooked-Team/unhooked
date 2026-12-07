@@ -1,0 +1,2 @@
+// Debug probe: where does the first post start, and is the stories row gone?
+(function () { var a = document.querySelector('article'); var h = document.querySelector('header'); return JSON.stringify({ firstPostTop: a ? Math.round(a.getBoundingClientRect().top) : null, headerBottom: h ? Math.round(h.getBoundingClientRect().bottom) : null, storyButtons: Array.prototype.filter.call(document.querySelectorAll("[aria-label^='Story by']"), function (e) { return e.getBoundingClientRect().height > 0; }).length, gear: !!document.querySelector('a[data-unhooked-gear]') }); })();

@@ -1,0 +1,241 @@
+import SwiftUI
+import WebKit
+
+/// What the screen needs to know: is the page loading, did it fail, which sheets are open.
+@MainActor
+final class WebModel: ObservableObject {
+    @Published var progress: Double = 0
+    @Published var isLoading = false
+    @Published var failure: String?
+    /// The page's own background colour, used to fill the areas around the web view (status bar, home bar).
+    @Published var pageColor: UIColor = .systemBackground
+    /// The colours actually on screen at the page's top and bottom edge, reported by the page script.
+    @Published var topColor: UIColor?
+    @Published var bottomColor: UIColor?
+
+    @Published var showSettings = false
+    @Published var showIntro = false
+    /// True when the gear could not be placed in Instagram's bottom bar, so the app shows its own.
+    @Published var needsFloatingGear = false
+    /// Goes up every time a setting is changed, so the page can be refreshed afterwards.
+    @Published var settingsEdits = 0
+    /// A short message shown at the bottom of the screen for a moment.
+    @Published var toast: String?
+    private var toastRound = 0
+
+    /// Unhooked's own bottom bar: whether it belongs on screen right now, and what it shows.
+    @Published var barVisible = false
+    /// True once the bar has been on screen. From then on it is kept in place behind the page,
+    /// ready to be seen the moment the page slides away or stops covering it.
+    @Published var barInstalled = false
+    let bar = BarState()
+    /// A window Instagram opened for itself (a call). Shown on top of everything until it closes.
+    @Published var popup: WKWebView?
+    /// True while the keyboard is up. The page then ends at the keyboard and the bottom bar steps aside.
+    @Published var keyboardUp = false
+    private var keyboardWatcher: KeyboardWatcher?
+    /// The chat that is open, by Instagram's number for it. nil when no chat is open.
+    @Published var chatThread: String?
+    /// The call button in a chat was tapped: ask "audio or video" before ringing anyone.
+    /// The value is where the button sits on the page, so the little menu can open right under it.
+    @Published var callMenu: CGRect?
+    /// Who the call is with, for Unhooked's own call screen.
+    @Published var callPeer = CallPeer()
+    /// What Instagram's call window offers right now (see CallDesk).
+    @Published var callPage = CallPage()
+    /// True while Instagram's own call page is shown instead of Unhooked's call screen.
+    @Published var showCallPage = false
+    /// Someone is calling. Unhooked shows its own Decline / Join screen for it.
+    @Published var ringing: IncomingCall?
+    /// A short notice while a call is being set up ("Starting call"). nil when nothing is being set up.
+    @Published var callStatus: String?
+    /// The unseen second copy of Instagram that does the calling (see CallDesk). nil while it is not needed.
+    @Published var deskView: WKWebView?
+    private(set) lazy var calls = CallDesk(model: self)
+
+    /// Today's time is up: the "that's your time for today" screen is showing.
+    @Published var limitReached = false
+    /// A gentle "time for a break?" line at the top of the screen. nil when none is showing.
+    @Published var breakNotice: String?
+    private var breaksShown = 0
+    private var breakSitting = Date.distantPast
+    private var breakRound = 0
+
+    /// How far along a pull down to reload is. Kept apart so that a pull redraws only its own little arrow.
+    let pull = PullState()
+
+    weak var webView: WKWebView?
+    weak var swipeBack: SwipeBackController?
+    weak var readout: ScrollReadout?
+    private var appliedEdits = 0
+
+    init() {
+        let defaults = UserDefaults.standard
+        showIntro = !defaults.bool(forKey: "hasSeenIntro")
+        // In bare mode there is no gear in Instagram's bar, so the app shows its own.
+        needsFloatingGear = RuleStore.shared.bareMode
+        #if DEBUG
+        // Testing aids: "-skipIntro YES", "-showIntro YES", "-openSettings YES".
+        if defaults.bool(forKey: "skipIntro") { showIntro = false }
+        if defaults.bool(forKey: "showIntro") { showIntro = true }
+        if defaults.bool(forKey: "openSettings") { showSettings = true }
+        #endif
+        keyboardWatcher = KeyboardWatcher(model: self)
+        // The bottom bar shows your picture from the first moment, as it was last seen.
+        bar.profilePath = defaults.string(forKey: "bar.profilePath")
+        bar.avatar = defaults.string(forKey: "bar.avatar").flatMap { URL(string: $0) }
+    }
+
+    // MARK: Daily limit and break reminder
+
+    /// Called a few times a minute while the app is on screen.
+    func checkLimits() {
+        let store = RuleStore.shared
+        let usage = UsageTracker.shared
+        // The limit is for scrolling. It does not interrupt a call, and it does not apply in messages-only mode.
+        let applies = store.dailyLimit > 0 && !store.active.messagesOnly && popup == nil && ringing == nil && !showIntro
+        if applies {
+            let allowed = Double(store.dailyLimit + store.extraMinutesToday) * 60
+            if usage.todaySeconds >= allowed, !limitReached {
+                limitReached = true
+                Haptics.play(.ring)
+            }
+        } else if limitReached {
+            limitReached = false
+        }
+        guard store.breakEvery > 0, !limitReached, popup == nil else { return }
+        if breakSitting != usage.sittingStartedAt {
+            breakSitting = usage.sittingStartedAt
+            breaksShown = 0
+        }
+        let due = Int(usage.sittingSeconds / Double(store.breakEvery * 60))
+        if due > breaksShown {
+            breaksShown = due
+            breakRound += 1
+            let round = breakRound
+            breakNotice = "\(due * store.breakEvery) minutes in one go. Time for a short break?"
+            Haptics.play(.send)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in
+                if self?.breakRound == round { self?.breakNotice = nil }
+            }
+        }
+    }
+
+    /// "5 more minutes" on the limit screen.
+    func moreTime() {
+        RuleStore.shared.extraMinutesToday += 5
+        limitReached = false
+    }
+
+    /// "Messages only for the rest of today" on the limit screen: the feed and search close until midnight.
+    func messagesOnlyForToday() {
+        RuleStore.shared.messagesOnlyToday = true
+        limitReached = false
+        settingsEdits += 1
+        applyRulesIfEdited()
+    }
+
+    func retry() {
+        failure = nil
+        guard let webView else { return }
+        if webView.url == nil {
+            webView.load(URLRequest(url: RuleStore.shared.homeURL))
+        } else {
+            webView.reload()
+        }
+    }
+
+    /// Our own call button. Instagram's phone site has no call button, so the call is made by the
+    /// unseen copy of Instagram's computer site, which presses Instagram's own call button (see CallDesk).
+    func startCall(video: Bool) {
+        guard let thread = chatThread else { return }
+        calls.dial(thread: thread, video: video)
+    }
+
+    /// The call window was closed with the close button.
+    func closeCallWindow() {
+        guard popup != nil else { return }
+        popup = nil
+        callPage = CallPage()
+        showCallPage = false
+        calls.windowClosed()
+    }
+
+    /// Settings > Log out: removes the Instagram login and everything Instagram saved here, then shows the login page.
+    func logOut() {
+        calls.stop()
+        guard let webView else { return }
+        let store = webView.configuration.websiteDataStore
+        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { [weak self] in
+            Task { @MainActor in
+                self?.barVisible = false
+                self?.barInstalled = false
+                self?.chatThread = nil
+                self?.webView?.load(URLRequest(url: RuleStore.shared.loginURL))
+            }
+        }
+    }
+
+    /// A button in the bottom bar was tapped: send the page there.
+    func go(_ tab: BarState.Tab) {
+        webView?.evaluateJavaScript("window.__unhookedGo && window.__unhookedGo('\(tab.rawValue)')")
+    }
+
+    func showToast(_ text: String) {
+        toastRound += 1
+        let round = toastRound
+        toast = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+            if self?.toastRound == round { self?.toast = nil }
+        }
+    }
+
+    func finishIntro() {
+        UserDefaults.standard.set(true, forKey: "hasSeenIntro")
+        showIntro = false
+    }
+
+    /// Rebuilds the page script from the current settings and reloads, if anything changed.
+    func applyRulesIfEdited() {
+        guard settingsEdits != appliedEdits else { return }
+        appliedEdits = settingsEdits
+        RuleStore.shared.refresh()
+        swipeBack?.setEnabled(RuleStore.shared.smoothSwipe)
+        readout?.setEnabled(RuleStore.shared.scrollReadout)
+        guard let webView else { return }
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        for script in Injector.userScripts(for: RuleStore.shared.active) {
+            controller.addUserScript(script)
+        }
+        needsFloatingGear = RuleStore.shared.bareMode
+        barVisible = false
+        barInstalled = false
+        // A page that the new settings close (the feed, in messages-only mode) is left for the new home page.
+        if let path = webView.url?.path, RuleStore.shared.isBlocked(path: path) {
+            webView.load(URLRequest(url: RuleStore.shared.homeURL))
+        } else {
+            webView.reload()
+        }
+    }
+}
+
+/// A pull down to reload, from 0 (not pulling) to 1 (let go now and the page reloads).
+@MainActor
+final class PullState: ObservableObject {
+    @Published private(set) var progress: CGFloat = 0
+    /// True while a finger is pulling. False when the arrow is on its way back up.
+    @Published private(set) var live = false
+    private var armed = false
+
+    func set(_ value: CGFloat, live: Bool) {
+        let clamped = min(max(value, 0), 1)
+        // A small tick in the hand at the point where letting go will reload.
+        if clamped >= 1, !armed, live {
+            Haptics.play(.select)
+        }
+        armed = clamped >= 1
+        if self.live != live { self.live = live }
+        if clamped != progress { progress = clamped }
+    }
+}

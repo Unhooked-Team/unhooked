@@ -1,0 +1,14 @@
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+tests/probes/out/
+tests/ui/out/
+
+# Working notes and scratch scripts. They stay on the Mac.
+notes/
+tests/probes/batch*.sh
+
+# Old pictures that show a real account. They stay on the Mac.
+screenshots/private/

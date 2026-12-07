@@ -1,0 +1,282 @@
+const fs = require('fs'), vm = require('vm');
+const swift = fs.readFileSync(__dirname + '/../Unhooked/GuardScript.swift', 'utf8');
+const js = swift.split('#"""')[1].split('"""#')[0];
+const rules = fs.readFileSync(__dirname + '/../Unhooked/rules.json', 'utf8');
+const file = JSON.parse(rules);
+// Same resolution as RuleStore.resolve in the app. "overrides" plays the part of the user's settings.
+function resolve(overrides) {
+  overrides = overrides || {};
+  const active = { home: file.home, hide: [], pages: [], hideFixedWithText: [], hideArticlesWithText: [], blockPaths: [], dropFeedItems: [], hideGroupsWithHeading: [], feedEndNote: null, dmReels: 'one', settingsButton: file.settingsButton, greyscale: !!overrides.greyscale, debug: !!overrides.debug, ownBar: !!overrides.ownBar, callButton: !!overrides.callButton };
+  file.blocks.forEach(b => {
+    const on = b.locked ? true : (b.id in overrides ? overrides[b.id] : b.default);
+    if (!on) return;
+    ['hide', 'pages', 'hideFixedWithText', 'hideArticlesWithText', 'blockPaths', 'dropFeedItems', 'hideGroupsWithHeading'].forEach(k => { active[k] = active[k].concat(b[k] || []); });
+    if (!active.feedEndNote && b.feedEndNote) active.feedEndNote = b.feedEndNote;
+  });
+  const dm = file.choices.find(c => c.id === 'dmReels');
+  if (dm) active.dmReels = overrides.dmReels || dm.default;
+  return active;
+}
+let src = js.replace('__UNHOOKED_RULES__', JSON.stringify(resolve()));
+
+function run(startPath, overrides) {
+  if (overrides) src = js.replace('__UNHOOKED_RULES__', JSON.stringify(resolve(overrides)));
+  else src = js.replace('__UNHOOKED_RULES__', JSON.stringify(resolve()));
+  const log = [];
+  const messages = [];
+  const listeners = {};
+  const styles = [];
+  const attrs = {};
+  const location = {
+    hostname: 'www.instagram.com', pathname: startPath,
+    get href() { return 'https://www.instagram.com' + this.pathname; },
+    replace(p) { log.push('replace:' + p); this.pathname = p; },
+  };
+  const history = {
+    pushState(s, t, u) { log.push('push:' + u); location.pathname = new URL(u, location.href).pathname; },
+    replaceState(s, t, u) { log.push('rstate:' + u); },
+  };
+  const document = {
+    head: { appendChild(el) { styles.push(el.textContent); } },
+    documentElement: { setAttribute(k, v) { attrs[k] = v; }, removeAttribute(k) { delete attrs[k]; } },
+    body: null,
+    getElementById() { return null; },
+    createElement() { return {}; },
+    // Several listeners may share one event. They run in the order they were added.
+    addEventListener(n, f) { const before = listeners['doc:' + n]; listeners['doc:' + n] = before ? function (e) { before(e); f(e); } : f; },
+  };
+  const window = { dispatchEvent(e) { log.push('event:' + e.type); if (listeners['win:' + e.type]) listeners['win:' + e.type](e); }, scrollTo() { log.push('scrollTop'); }, addEventListener(n, f) { listeners['win:' + n] = f; }, webkit: { messageHandlers: { unhooked: { postMessage(m) { messages.push(m); } } } } };
+  const ctx = { window, document, location, history, URL, String, RegExp, PopStateEvent: function (type) { this.type = type; }, setInterval() {}, setTimeout() {}, innerHeight: 800, innerWidth: 400, getComputedStyle: () => ({ position: 'static', overflowY: 'visible' }) };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  return { log, listeners, styles, location, history, attrs, messages, ctx };
+}
+
+let fail = 0;
+function check(name, cond) { console.log((cond ? 'PASS ' : 'FAIL ') + name); if (!cond) fail++; }
+
+// 1. CSS is added
+let r = run('/');
+check('style added with reels selector', r.styles.length === 1 && r.styles[0].includes("a[href='/reels/'] { display: none !important; }"));
+
+// 2. pushState to /reels/ is refused and sends home (from a non-home page)
+r = run('/direct/inbox/');
+r.history.pushState({}, '', '/reels/');
+check('pushState /reels/ refused', !r.log.includes('push:/reels/') && r.log.includes('replace:/'));
+
+// 3. pushState to /reels/<id>/ refused
+r = run('/someuser/');
+r.history.pushState({}, '', '/reels/Cabc123/');
+check('pushState /reels/<id>/ refused', !r.log.some(l => l.startsWith('push:')) && r.log.includes('replace:/'));
+
+// 4. absolute URL form refused
+r = run('/someuser/');
+r.history.pushState({}, '', 'https://www.instagram.com/reels/?x=1');
+check('absolute /reels/ URL refused', !r.log.some(l => l.startsWith('push:')));
+
+// 5. allowed paths pass through
+for (const p of ['/direct/inbox/', '/p/Cxyz/', '/reel/Cxyz/', '/stories/someone/1/', '/explore/', '/reelsfan/', '/someuser/']) {
+  r = run('/');
+  r.history.pushState({}, '', p);
+  check('pushState ' + p + ' allowed', r.log.includes('push:' + p) && !r.log.some(l => l.startsWith('replace:')));
+}
+
+// 6. starting on /reels/ sends home
+r = run('/reels/');
+check('initial /reels/ sends home', r.log.includes('replace:/'));
+
+// 7. popstate onto /reels/ sends home
+r = run('/someuser/');
+r.location.pathname = '/reels/';
+r.listeners['win:popstate']();
+check('popstate onto /reels/ sends home', r.log.includes('replace:/'));
+
+// 8. click on a link to /reels/ is cancelled, other links are not
+r = run('/');
+function click(href) {
+  let prevented = false, stopped = false;
+  const link = { getAttribute: () => href };
+  r.listeners['doc:click']({ target: { closest: () => link }, preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
+  return prevented && stopped;
+}
+check('click on /reels/ link cancelled', click('/reels/') === true);
+check('click on /direct/inbox/ link not cancelled', click('/direct/inbox/') === false);
+
+// 10. profile Reels tab is refused, single Reels on a profile are allowed
+r = run('/someuser/');
+r.history.pushState({}, '', '/someuser/reels/');
+check('pushState /<user>/reels/ refused', !r.log.some(l => l.startsWith('push:')) && r.log.includes('replace:/'));
+r = run('/someuser/');
+r.history.pushState({}, '', '/someuser/reel/Cabc/');
+check('pushState /<user>/reel/<id>/ allowed', r.log.includes('push:/someuser/reel/Cabc/'));
+
+// 11. Explore page is marked. The grid rule itself applies everywhere, so the grid does not flash when
+// leaving, and it names the search bar (a top bar with a text field), so the top bar of a post's own page,
+// which has a back arrow and no text field, is left alone.
+r = run('/explore/');
+check('explore page marked', r.attrs['data-unhooked-page'] === 'explore');
+check('explore grid rule applies everywhere (no flash when leaving)', r.styles[0].includes("\nmain[role='main'] > nav:has(input) ~ div { display: none !important; }"));
+check('explore note is scoped to the explore page', r.styles[0].includes("html[data-unhooked-page~='explore'] main[role='main']::after { content: \"No Reels here!"));
+r = run('/');
+check('home page not marked', r.attrs['data-unhooked-page'] === '');
+r.history.pushState({}, '', '/explore/');
+check('marked after moving to explore', r.attrs['data-unhooked-page'] === 'explore');
+r.history.pushState({}, '', '/explore/search/');
+check('unmarked on search results', r.attrs['data-unhooked-page'] === '');
+
+// 12. settings: defaults, toggles, gear
+r = run('/');
+check('ads are left alone by default', !JSON.stringify(resolve()).includes('"Ad"') && !resolve().dropFeedItems.includes('ad'));
+check('no feed post is ever hidden with CSS (it made the feed jump)', !/(^|\n)article[^\n]*display: none/.test(run('/', { ads: true, feedVideos: true, stories: true, counts: true }).styles[0].replace(/article section span\[role='button'\][^\n]*/g, '')));
+check('ads hidden when switched on', resolve({ ads: true }).hideArticlesWithText.includes('Ad'));
+check('reels cannot be switched off', resolve({ reels: false }).blockPaths.length === 2);
+check('explore grid shows again when switched off', !run('/', { explore: false }).styles[0].includes('nav ~ div'));
+check('greyscale adds the filter', run('/', { greyscale: true }).styles[0].includes('grayscale(1)'));
+r = run('/');
+check('no heavy :has() selector on plain divs (it froze scrolling)', !/(^|\n)div:has\(a\[/.test(r.styles[0]));
+check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhooked-gear][data-unhooked-gear] { display: flex !important;") && r.styles[0].includes('data:image/svg+xml'));
+{
+  let prevented = false;
+  const link = { getAttribute: () => '/reels/', hasAttribute: name => name === 'data-unhooked-gear' };
+  r.listeners['doc:click']({ target: { closest: () => link }, preventDefault() { prevented = true; }, stopPropagation() {} });
+  check('tapping the gear opens Settings and goes nowhere', prevented && r.messages.some(m => m.type === 'openSettings') && r.log.length === 0);
+}
+
+// 9. does nothing on other sites
+{
+  const ctx = { window: {}, location: { hostname: 'www.facebook.com' }, document: {}, history: {}, URL, String, RegExp };
+  vm.createContext(ctx); vm.runInContext(js.replace('__UNHOOKED_RULES__', JSON.stringify(resolve())), ctx);
+  check('inactive on facebook.com', ctx.window.__unhooked === undefined);
+}
+
+// 10. feed data: unwanted items are taken out before Instagram sees them
+{
+  const KEY = 'xdt_api__v1__feed__timeline__connection';
+  const pad = 'x'.repeat(600);
+  const page = (nodes, more) => JSON.stringify({ data: { [KEY]: { edges: nodes.map(n => ({ node: n, cursor: 'c' })), page_info: { has_next_page: more !== false } } }, pad });
+  const post = { media: { product_type: 'feed', media_type: 1 }, ad: null, explore_story: null };
+  const reel = { media: { product_type: 'clips', media_type: 2 }, ad: null, explore_story: null };
+  const suggested = { media: null, ad: null, explore_story: { media: {}, ad: null } };
+  const ad = { media: null, ad: { ad_id: '1' }, explore_story: null };
+  const parse = (r, text) => vm.runInContext('JSON.parse(' + JSON.stringify(text) + ')', r.ctx);
+  const kinds = v => v.data[KEY].edges.map(e => e.node.media ? 'post' : e.node.ad ? 'ad' : 'suggested').join(',');
+
+  r = run('/');
+  let v = parse(r, page([post, suggested, ad, suggested, reel]));
+  check('suggested posts are removed from the feed data, the rest stays in order', kinds(v) === 'post,ad,post');
+  check('other data passes through untouched', JSON.stringify(parse(r, '{"a":[1,2,{"b":null}]}')) === '{"a":[1,2,{"b":null}]}');
+  v = parse(r, page([suggested, suggested]));
+  check('one page with nothing left does not end the feed', v.data[KEY].edges.length === 0 && v.data[KEY].page_info.has_next_page === true);
+  {
+    const r2 = run('/', { ads: true });
+    const first = parse(r2, page([{ media: null, ad: { ad_id: '9' }, explore_story: null }, { media: null, ad: null, explore_story: { media: { code: 'Cabc_1-x' }, ad: null } }]));
+    check('an emptied first batch keeps one post in the data (the suggested one, not the ad), hidden on the page', first.data[KEY].edges.length === 1 && !!first.data[KEY].edges[0].node.explore_story && r2.styles.some(s => s.includes('article:has(a[href*="/Cabc_1-x/"]) { display: none !important; }')));
+    const second = parse(r2, page([suggested, suggested]));
+    check('only the first batch gets that treatment', second.data[KEY].edges.length === 0);
+  }
+  v = parse(r, page([suggested]));
+  check('nor do two', v.data[KEY].page_info.has_next_page === true);
+  v = parse(r, page([suggested, suggested]));
+  check('three such pages in a row end the feed', v.data[KEY].page_info.has_next_page === false);
+  r = run('/');
+  parse(r, page([suggested])); parse(r, page([suggested])); parse(r, page([post, suggested])); v = parse(r, page([suggested]));
+  check('a page with a real post in between starts the count again', v.data[KEY].page_info.has_next_page === true);
+
+  r = run('/', { ads: true });
+  check('ads are removed when switched on', kinds(parse(r, page([post, ad, suggested, post]))) === 'post,post');
+  r = run('/', { suggested: false, ads: true });
+  const mixed = { media: null, ad: null, explore_story: { media: {}, ad: { ad_id: '2' } } };
+  check('an ad dressed as a suggested post goes with the ads', kinds(parse(r, page([post, suggested, mixed, ad]))) === 'post,suggested');
+  r = run('/', { feedVideos: true });
+  check('video posts are removed when switched on', kinds(parse(r, page([post, reel, post]))) === 'post,post');
+  const album = kids => ({ media: { product_type: 'carousel_container', media_type: 8, carousel_media: kids.map(t => ({ media_type: t })) }, ad: null, explore_story: null });
+  check('a set of photos stays, a set with a video in it goes', parse(r, page([album([1, 1, 1]), album([1, 2, 1]), post])).data[KEY].edges.length === 2);
+  r = run('/', { suggested: false });
+  check('with nothing to remove, JSON.parse is left alone', r.ctx.window.__unhookedFeed === undefined && kinds(parse(r, page([post, suggested, ad]))) === 'post,suggested,ad');
+
+  // the first page comes nested deep inside the web page
+  r = run('/');
+  const nested = JSON.stringify({ require: [['x', 'y', null, [{ __bbox: { result: { data: { [KEY]: { edges: [{ node: post }, { node: suggested }], page_info: {} } } } } }]]], pad });
+  v = parse(r, nested);
+  check('the first page, nested inside the web page, is trimmed too', v.require[0][3][0].__bbox.result.data[KEY].edges.length === 1);
+}
+
+// 11. pull down to reload: where it is allowed, and the finger-measured pull
+{
+  const target = { closest: () => null };
+  const touch = y => ({ touches: [{ clientX: 100, clientY: y }], target });
+  const last = (r, type) => r.messages.filter(m => m.type === type).pop();
+
+  r = run('/direct/t/123/');
+  r.listeners['doc:touchstart'](touch(100));
+  check('no pull to reload inside a chat', last(r, 'pullState').allowed === false);
+  r = run('/stories/someone/1/');
+  r.listeners['doc:touchstart'](touch(100));
+  check('no pull to reload inside a story', last(r, 'pullState').allowed === false);
+  r = run('/');
+  r.listeners['doc:touchstart']({ touches: [{ clientX: 100, clientY: 100 }], target: { closest: s => (s === "[role='dialog']" ? {} : null) } });
+  check('no pull to reload on a sheet laid over the page', last(r, 'pullState').allowed === false);
+
+  r = run('/direct/inbox/');
+  r.listeners['doc:touchstart'](touch(100));
+  r.listeners['doc:touchmove'](touch(180));
+  r.listeners['doc:touchmove'](touch(300));
+  r.listeners['doc:touchend']({});
+  check('messages list: a long pull is reported with its length', last(r, 'pullState').allowed === true && last(r, 'pullEnd').distance === 200);
+  r = run('/direct/inbox/');
+  r.listeners['doc:touchstart'](touch(300));
+  r.listeners['doc:touchmove'](touch(200));
+  r.listeners['doc:touchend']({});
+  check('messages list: scrolling the other way is not a pull', !last(r, 'pullEnd'));
+  r = run('/direct/inbox/');
+  r.listeners['doc:touchstart'](touch(100));
+  r.listeners['doc:touchmove'](touch(250));
+  r.listeners['doc:touchcancel']({});
+  check('messages list: an interrupted pull does not reload', last(r, 'pullEnd').distance === 0);
+}
+
+// 12. Unhooked's own bottom bar
+{
+  r = run('/direct/inbox/', { ownBar: true });
+  check('own bar: Instagram\'s bar is hidden and no gear is drawn into it', r.styles[0].includes('[data-unhooked-bar] { display: none !important; }') && !r.styles[0].includes('data-unhooked-gear'));
+  const before = r.messages.filter(m => m.type === 'route').length;
+  r.ctx.window.__unhookedGo('home');
+  const routes = r.messages.filter(m => m.type === 'route').slice(before);
+  check('own bar: from the messages list, Home changes the address and tells Instagram, as one step forward',
+    r.log.includes('push:/') && r.log.includes('event:popstate') && routes.length === 1 && routes[0].kind === 'push' && routes[0].depth === 1);
+  r = run('/', { ownBar: true });
+  r.ctx.window.__unhookedGo('home');
+  check('own bar: tapping the button of the page you are on scrolls to its top', r.log.includes('scrollTop') && !r.log.some(l => l.startsWith('push:')));
+  r = run('/', {});
+  check('own bar off: nothing is added to the page', r.ctx.window.__unhookedGo === undefined && !r.styles[0].includes('data-unhooked-bar'));
+}
+
+// 14. haptics: the page tells the app when a like, an unlike, a save or a sent message was tapped
+{
+  const haptics = r => r.messages.filter(m => m.type === 'haptic').map(m => m.kind);
+  // A small button with an icon, as Instagram draws its heart, bookmark and Send.
+  const button = (label, size, text) => ({
+    getBoundingClientRect: () => ({ width: size, height: size }),
+    getAttribute: () => null,
+    querySelector: s => (s === 'svg[aria-label]' && label ? { getAttribute: () => label } : null),
+    textContent: text || '',
+  });
+  const tap = (r, b) => r.listeners['doc:click']({ target: { closest: s => (/button/.test(s) ? b : null) }, preventDefault() {}, stopPropagation() {} });
+
+  r = run('/');
+  tap(r, button('Like', 40));
+  tap(r, button('Unlike', 40));
+  tap(r, button('Save', 40));
+  tap(r, button('Comment', 40));
+  check('haptics: like, unlike and save are told to the app, other buttons are not', haptics(r).join(',') === 'like,unlike,save');
+  r = run('/');
+  tap(r, button('Like', 300));
+  check('haptics: a big area that merely contains a heart does not count', haptics(r).length === 0);
+  r = run('/direct/t/123/');
+  tap(r, button(null, 60, 'Send'));
+  check('haptics: Send in a chat', haptics(r).join(',') === 'send');
+  r = run('/');
+  tap(r, button(null, 60, 'Send'));
+  check('haptics: a "Send" outside the messages does not count', haptics(r).length === 0);
+}
+console.log(fail === 0 ? 'ALL PASS' : fail + ' FAILED');

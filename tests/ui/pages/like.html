@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- Test page for haptics: one stand-in post with a photo and a heart, labelled the way Instagram labels its own. -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>html,body{margin:0;font:17px -apple-system;height:100%}article{position:relative;height:100vh}
+#photo{position:absolute;left:0;right:0;top:40px;height:260px;background:#9bd;touch-action:manipulation}
+#heart{position:fixed;left:40px;top:50%;margin-top:-40px;width:80px;height:80px;background:#fdd;display:flex;align-items:center;justify-content:center}
+#state{position:fixed;left:150px;top:50%}</style></head>
+<body><article>
+<div id="photo"></div>
+<div role="button" id="heart"><svg aria-label="Like" width="40" height="40"><circle cx="20" cy="20" r="16" fill="none" stroke="#000"/></svg></div>
+<div id="state">not liked</div>
+</article>
+<script>
+  var heart = document.getElementById('heart'), state = document.getElementById('state');
+  function set(liked) {
+    heart.innerHTML = '<svg aria-label="' + (liked ? 'Unlike' : 'Like') + '" width="40" height="40"><circle cx="20" cy="20" r="16" fill="' + (liked ? 'red' : 'none') + '" stroke="#000"/></svg>';
+    state.textContent = liked ? 'liked' : 'not liked';
+  }
+  // The heart flips a moment after the tap, the way Instagram's does.
+  heart.addEventListener('click', function () { var liked = !!heart.querySelector('svg[aria-label="Unlike"]'); setTimeout(function () { set(!liked); }, 60); });
+  var last = 0;
+  // Two taps in quick succession on the photo like the post, as on Instagram.
+  document.getElementById('photo').addEventListener('touchend', function () { var now = Date.now(); if (now - last < 400) { setTimeout(function () { set(true); }, 80); } last = now; });
+</script></body></html>

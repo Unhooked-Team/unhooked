@@ -1,0 +1,2 @@
+// Debug probe: does this page have a <nav> directly inside <main>?
+(function () { var m = document.querySelector("main[role='main']"); return JSON.stringify({ path: location.pathname.replace(/\/(t|p|reel)\/[^/]+/, '/$1/<id>'), main: !!m, navInMain: !!document.querySelector("main[role='main'] > nav"), kids: m ? Array.prototype.map.call(m.children, function (c) { return c.tagName.toLowerCase(); }) : null }); })();

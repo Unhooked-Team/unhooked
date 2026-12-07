@@ -1,0 +1,201 @@
+{
+  "version": 11,
+  "home": "/",
+  "allowedHosts": [
+    "instagram.com",
+    "facebook.com",
+    "meta.com"
+  ],
+  "settingsButton": {
+    "link": "a[href='/reels/']",
+    "sibling": "a[href='/direct/inbox/']"
+  },
+  "blocks": [
+    {
+      "id": "reels",
+      "title": "Reels",
+      "detail": "The Reels button, the Reels feed and the Reels tab on profiles.",
+      "default": true,
+      "locked": true,
+      "hide": [
+        "a[href='/reels/']",
+        "a[href$='/reels/']",
+        "[role='tablist'] > div:has(> a[href$='/reels/'])"
+      ],
+      "blockPaths": [
+        "^/reels(/|$)",
+        "^/[^/]+/reels/?$"
+      ],
+      "group": "always"
+    },
+    {
+      "id": "hideFeed",
+      "title": "The whole feed",
+      "detail": "Leaves only the stories row on the home page.",
+      "default": false,
+      "dropFeedItems": [
+        "all"
+      ],
+      "feedEndNote": "The feed is switched off.",
+      "group": "feed"
+    },
+    {
+      "id": "suggested",
+      "title": "Suggested posts",
+      "detail": "Posts in your feed from accounts you don't follow.",
+      "default": true,
+      "hideArticlesWithText": [
+        "Suggested for you"
+      ],
+      "dropFeedItems": [
+        "suggested"
+      ],
+      "feedEndNote": "That's everything from the people you follow.",
+      "group": "feed"
+    },
+    {
+      "id": "ads",
+      "title": "Ads",
+      "detail": "Sponsored posts in your feed.",
+      "default": false,
+      "hideArticlesWithText": [
+        "Ad"
+      ],
+      "dropFeedItems": [
+        "ad"
+      ],
+      "group": "feed"
+    },
+    {
+      "id": "feedVideos",
+      "title": "Videos in your feed",
+      "detail": "Every post with a video in it, also from accounts you follow.",
+      "default": false,
+      "dropFeedItems": [
+        "video"
+      ],
+      "group": "feed"
+    },
+    {
+      "id": "aiLabelled",
+      "title": "AI-labelled posts",
+      "detail": "Posts that Instagram has marked as made with AI.",
+      "default": false,
+      "dropFeedItems": [
+        "ai"
+      ],
+      "group": "feed"
+    },
+    {
+      "id": "stories",
+      "title": "Stories row",
+      "detail": "The row of circles at the top of your feed.",
+      "default": false,
+      "hide": [
+        "main[role='main'] div:has(> div > div > div > div > [role='button'][aria-label^='Story by'])",
+        "main[role='main'] div:has(> [role='button'][aria-label^='Story by'])"
+      ],
+      "group": "feed"
+    },
+    {
+      "id": "counts",
+      "title": "Like and comment counts",
+      "detail": "The numbers next to the heart and the speech bubble.",
+      "default": false,
+      "hide": [
+        "article section span[role='button']"
+      ],
+      "group": "feed"
+    },
+    {
+      "id": "comments",
+      "title": "Comments",
+      "detail": "The speech bubble under a post and the comments page.",
+      "default": false,
+      "hide": [
+        "article section span:has(> div[role='button'] svg[aria-label='Comment'])",
+        "article section span:has(> div[role='button'] svg[aria-label='Comment']) + span[role='button']",
+        "a[href*='/comments/']"
+      ],
+      "blockPaths": [
+        "^/p/[^/]+/comments(/|$)",
+        "^/[^/]+/p/[^/]+/comments(/|$)"
+      ],
+      "group": "feed"
+    },
+    {
+      "id": "explore",
+      "title": "Explore grid",
+      "detail": "Search still works.",
+      "default": true,
+      "hide": [
+        "main[role='main'] > nav:has(input) ~ div"
+      ],
+      "pages": [
+        {
+          "page": "explore",
+          "path": "^/explore/?$",
+          "selectors": [],
+          "note": "No Reels here! Search for what you came for.",
+          "noteAfter": "main[role='main']"
+        }
+      ],
+      "group": "around"
+    },
+    {
+      "id": "suggestedPeople",
+      "title": "Suggested people",
+      "detail": "The row of accounts to follow that Instagram puts on profiles.",
+      "default": true,
+      "hideGroupsWithHeading": [
+        "Suggested for you"
+      ],
+      "group": "around"
+    },
+    {
+      "id": "threads",
+      "title": "Threads button",
+      "detail": "The Threads logo at the top of your profile.",
+      "default": true,
+      "hide": [
+        "header span:has(> div > a[href*='threads.'])",
+        "header a[href*='threads.']"
+      ],
+      "group": "around"
+    },
+    {
+      "id": "useApp",
+      "title": "\"Use the app\" banner",
+      "detail": "The strip that nags you to open the real app.",
+      "default": true,
+      "hideFixedWithText": [
+        "Use the app"
+      ],
+      "hideCandidates": [
+        "section > div > div[data-visualcompletion='ignore'] > div:has(svg[aria-label='Close'])"
+      ],
+      "group": "around"
+    }
+  ],
+  "choices": [
+    {
+      "id": "dmReels",
+      "title": "Reels sent in messages",
+      "default": "one",
+      "options": [
+        {
+          "value": "free",
+          "title": "Play and swipe freely"
+        },
+        {
+          "value": "one",
+          "title": "Play only the one sent"
+        },
+        {
+          "value": "block",
+          "title": "Don't open them"
+        }
+      ]
+    }
+  ]
+}
