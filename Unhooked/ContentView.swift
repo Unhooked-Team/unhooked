@@ -6,8 +6,13 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        // While the keyboard is up the page ends at the keyboard, as in any app, and the bar waits behind it.
-        let showBar = model.barVisible && model.failure == nil && !model.keyboardUp
+        // The keyboard changes nothing here: it comes up over the bar, and the page ends at the keyboard.
+        let showBar = model.barVisible && model.failure == nil
+        // On the way into a chat the page grows to its full height while the list is still on screen,
+        // hidden behind the bar, which lies over the page for that moment. The chat is then drawn at
+        // its full height from the first frame, and all that happens when it appears is the bar going.
+        let barOver = showBar && model.barOverPage
+        let shortPage = showBar && !barOver
         // The bar sits at the bottom, behind the page. Where the bar belongs the page stops above it.
         // Elsewhere (a chat, a story) the page covers it, and it shows again the moment the page slides away.
         return ZStack(alignment: .bottom) {
@@ -24,10 +29,15 @@ struct ContentView: View {
                           go: { model.go($0) }, openSettings: { model.showSettings = true })
                     .background(Color(uiColor: model.topColor ?? model.pageColor).ignoresSafeArea(edges: .bottom))
                     .accessibilityHidden(!showBar)
+                    .zIndex(barOver ? 2 : 0)
             }
-            page(showBar: showBar)
-                .padding(.bottom, showBar ? 49 : 0)
+            page(showBar: shortPage)
+                .padding(.bottom, shortPage ? 49 : 0)
+                .zIndex(1)
         }
+        // The keyboard does not push this screen up. The page itself ends at the keyboard and follows it
+        // (see WebContainerView), and the bar stays where it is, behind the keyboard.
+        .ignoresSafeArea(.keyboard)
         // The call button itself is part of the page (see "call button" in GuardScript). Its little menu
         // opens right under it. The system's own question box was drawn in the wrong place on iOS 26 and later.
         .overlay(alignment: .topLeading) {
@@ -46,7 +56,7 @@ struct ContentView: View {
         )
         // Fallback way into Settings, only shown if the gear could not go into Instagram's bottom bar.
         .overlay(alignment: .bottomTrailing) {
-            if model.needsFloatingGear && !showBar {
+            if model.needsFloatingGear && (!showBar || RuleStore.shared.bareMode) {
                 Button {
                     model.showSettings = true
                 } label: {

@@ -23,6 +23,7 @@ function run(startPath, overrides) {
   if (overrides) src = js.replace('__UNHOOKED_RULES__', JSON.stringify(resolve(overrides)));
   else src = js.replace('__UNHOOKED_RULES__', JSON.stringify(resolve()));
   const log = [];
+  const intervals = [];
   const messages = [];
   const listeners = {};
   const styles = [];
@@ -46,10 +47,10 @@ function run(startPath, overrides) {
     addEventListener(n, f) { const before = listeners['doc:' + n]; listeners['doc:' + n] = before ? function (e) { before(e); f(e); } : f; },
   };
   const window = { dispatchEvent(e) { log.push('event:' + e.type); if (listeners['win:' + e.type]) listeners['win:' + e.type](e); }, scrollTo() { log.push('scrollTop'); }, addEventListener(n, f) { listeners['win:' + n] = f; }, webkit: { messageHandlers: { unhooked: { postMessage(m) { messages.push(m); } } } } };
-  const ctx = { window, document, location, history, URL, String, RegExp, PopStateEvent: function (type) { this.type = type; }, setInterval() {}, setTimeout() {}, innerHeight: 800, innerWidth: 400, getComputedStyle: () => ({ position: 'static', overflowY: 'visible' }) };
+  const ctx = { window, document, location, history, URL, String, RegExp, PopStateEvent: function (type) { this.type = type; }, setInterval(f) { intervals.push(f); }, setTimeout() {}, innerHeight: 800, innerWidth: 400, getComputedStyle: () => ({ position: 'static', overflowY: 'visible' }) };
   vm.createContext(ctx);
   vm.runInContext(src, ctx);
-  return { log, listeners, styles, location, history, attrs, messages, ctx };
+  return { log, listeners, styles, location, history, attrs, messages, ctx, intervals };
 }
 
 let fail = 0;
@@ -278,5 +279,146 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   r = run('/');
   tap(r, button(null, 60, 'Send'));
   check('haptics: a "Send" outside the messages does not count', haptics(r).length === 0);
+}
+
+// 15. the tap in the hand comes when the finger lifts, once, not again at the click that follows
+{
+  const haptics = r => r.messages.filter(m => m.type === 'haptic').map(m => m.kind);
+  const heart = { getBoundingClientRect: () => ({ width: 40, height: 40 }), getAttribute: () => null,
+    querySelector: s => (s === 'svg[aria-label]' ? { getAttribute: () => 'Like' } : null), textContent: '' };
+  const target = { closest: s => (/button/.test(s) ? heart : null) };
+  r = run('/');
+  r.listeners['doc:touchstart']({ target, touches: [{ clientX: 10, clientY: 10 }] });
+  r.listeners['doc:touchend']({ changedTouches: [{ clientX: 11, clientY: 10 }] });
+  check('haptics: a like is told to the app when the finger lifts', haptics(r).join(',') === 'like');
+  r.listeners['doc:click']({ target, preventDefault() {}, stopPropagation() {} });
+  check('haptics: the click that follows does not count a second time', haptics(r).join(',') === 'like');
+  r = run('/');
+  r.listeners['doc:touchstart']({ target, touches: [{ clientX: 10, clientY: 10 }] });
+  r.listeners['doc:touchend']({ changedTouches: [{ clientX: 10, clientY: 60 }] });
+  check('haptics: a finger that slid off the heart is not a like', haptics(r).length === 0);
+}
+
+// 16. swipe to reply
+{
+  const haptics = r => r.messages.filter(m => m.type === 'haptic').map(m => m.kind);
+  const replies = r => r.messages.filter(m => m.type === 'reply').length;
+  // One message: a row that holds the bubble and Instagram's own (see-through) Reply button.
+  function chat(path, sent) {
+    const r = run(path);
+    let clicks = 0;
+    const button = { click() { clicks++; }, contains: () => false };
+    button.closest = () => button;
+    const row = { style: {}, parentElement: null, querySelectorAll: () => [button] };
+    const box = sent ? { left: 250, right: 390, top: 100, height: 40 } : { left: 50, right: 190, top: 100, height: 40 };
+    const bubble = { style: {}, parentElement: row, querySelectorAll: () => [], closest: () => null, getBoundingClientRect: () => box };
+    r.ctx.window.innerWidth = 400;
+    r.ctx.document.body = { appendChild() {}, style: {} };
+    r.ctx.document.createElement = () => ({ style: {}, parentNode: null });
+    r.ctx.document.querySelector = () => null;
+    const at = (x, y) => ({ target: bubble, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() { this.prevented = true; } });
+    return { r, bubble, at, clicks: () => clicks,
+      start: (x, y) => r.listeners['doc:touchstart'](at(x, y)),
+      move: (x, y) => { const e = at(x, y); r.listeners['doc:touchmove'](e); return e; },
+      end: () => r.listeners['doc:touchend']({}) };
+  }
+  let c = chat('/direct/t/123/', false);
+  c.start(100, 120);
+  const moved = c.move(190, 122);
+  check('swipe to reply: far enough locks, with a tap in the hand, and holds the list still',
+    haptics(c.r).join(',') === 'lock' && moved.prevented === true && /^translateX\(7\d/.test(c.bubble.style.transform));
+  c.end();
+  check('swipe to reply: letting go while locked presses Instagram\'s Reply button once', c.clicks() === 1 && replies(c.r) === 1 && c.bubble.style.transform === '');
+
+  c = chat('/direct/t/123/', false);
+  c.start(100, 120); c.move(190, 122); c.move(130, 122); c.end();
+  check('swipe to reply: sliding back unlocks with its own tap, and letting go then does nothing',
+    haptics(c.r).join(',') === 'lock,unlock' && c.clicks() === 0);
+
+  c = chat('/direct/t/123/', false);
+  c.start(100, 120); c.move(140, 121); c.end();
+  check('swipe to reply: a short slide does nothing', haptics(c.r).length === 0 && c.clicks() === 0);
+
+  c = chat('/direct/t/123/', false);
+  c.start(100, 120);
+  const scrolled = c.move(104, 170);
+  c.move(220, 172); c.end();
+  check('swipe to reply: up or down first is scrolling and is left alone', !scrolled.prevented && c.clicks() === 0 && !c.bubble.style.transform);
+
+  c = chat('/direct/t/123/', true);
+  c.start(320, 120); c.move(230, 121); c.end();
+  check('swipe to reply: your own message slides left', c.clicks() === 1);
+  c = chat('/direct/t/123/', true);
+  c.start(320, 120); c.move(390, 121); c.end();
+  check('swipe to reply: your own message does not slide right', c.clicks() === 0);
+
+  c = chat('/', false);
+  c.start(100, 120); c.move(190, 122); c.end();
+  check('swipe to reply: only inside a chat', c.clicks() === 0 && haptics(c.r).length === 0);
+
+  c = chat('/direct/t/123/', false);
+  c.start(10, 120); c.move(120, 121); c.end();
+  check('swipe to reply: the left edge is left to the swipe back', c.clicks() === 0);
+}
+
+// 17. the bar and a chat change in the same instant
+{
+  const last = r => { const b = r.messages.filter(m => m.type === 'bar'); return b.length ? b[b.length - 1].show : undefined; };
+  const look = r => r.intervals[r.intervals.length - 1]();
+  let chatDrawn = false;
+  r = run('/direct/inbox/', { ownBar: true });
+  r.ctx.document.querySelector = sel => (chatDrawn && /Conversation information/.test(sel)) ? {} : null;
+  r.history.pushState({}, '', '/direct/t/123/');
+  check('bar: stays up after a tap on a chat, while the list is still on screen', last(r) !== false);
+  const sent = r.messages.filter(m => m.type === 'bar');
+  check('bar: meanwhile it lies over the page, which already has the chat\'s height', sent.length > 0 && sent[sent.length - 1].over === true);
+  chatDrawn = true;
+  look(r);
+  check('bar: goes the moment the chat is drawn', last(r) === false);
+
+  r = run('/direct/t/123/', { ownBar: true });
+  r.ctx.document.querySelector = sel => (chatDrawn && /Conversation information/.test(sel)) ? {} : null;
+  r.location.pathname = '/direct/inbox/';
+  r.listeners['win:popstate']();
+  check('bar: stays away on the way out of a chat, while the chat is still on screen', last(r) !== true);
+  chatDrawn = false;
+  look(r);
+  check('bar: comes the moment the list is drawn', last(r) === true);
+}
+
+// 18. keyboard: a flick down on the message box ends the typing
+{
+  function typing(active) {
+    const r = run('/direct/t/123/');
+    let blurred = 0;
+    const strip = { parentElement: null, getBoundingClientRect: () => ({ width: 400 }), contains: t => t === box };
+    const box = { tagName: 'DIV', isContentEditable: true, style: {}, parentElement: strip, blur() { blurred++; },
+      closest: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ width: 300, left: 20, right: 320, top: 700, height: 36 }) };
+    r.ctx.window.innerWidth = 400;
+    r.ctx.document.activeElement = active ? box : null;
+    r.ctx.document.querySelector = () => null;
+    const at = (x, y) => ({ target: box, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() {} });
+    return { blurred: () => blurred, start: (x, y) => r.listeners['doc:touchstart'](at(x, y)), move: (x, y) => r.listeners['doc:touchmove'](at(x, y)) };
+  }
+  let k = typing(true);
+  k.start(150, 710); k.move(152, 730); k.move(153, 745);
+  check('keyboard: a flick down on the message box ends the typing, once', k.blurred() === 1);
+  k = typing(true);
+  k.start(150, 710); k.move(215, 716);
+  check('keyboard: a sideways move on the message box does not', k.blurred() === 0);
+  k = typing(false);
+  k.start(150, 710); k.move(152, 760);
+  check('keyboard: nothing happens when you are not typing', k.blurred() === 0);
+}
+
+// 19. the comments page fills the room Instagram keeps free for its own bar
+{
+  r = run('/p/abc/comments/', { ownBar: true });
+  check('comments: with Unhooked\'s bar the column runs to the bottom of the page',
+    r.attrs['data-unhooked-comments'] === '1' && r.styles[0].includes("html[data-unhooked-comments] main[role='main'] > div:only-child"));
+  r = run('/p/abc/comments/', {});
+  check('comments: with Instagram\'s own bar the page is left as it is', !r.styles[0].includes('data-unhooked-comments]'));
+  r = run('/p/abc/', { ownBar: true });
+  check('comments: other pages are not marked', r.attrs['data-unhooked-comments'] === undefined);
 }
 console.log(fail === 0 ? 'ALL PASS' : fail + ' FAILED');

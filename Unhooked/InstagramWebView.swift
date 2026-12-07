@@ -56,7 +56,9 @@ struct InstagramWebView: UIViewRepresentable {
         webView.scrollView.delegate = context.coordinator
 
         webView.removeKeyboardStrip()
+        webView.scrollView.keyboardDismissMode = .interactive
         #if DEBUG
+        TestKeyboard.showOnScreen()
         // Testing aid: "-userAgent <text>" makes the page believe it runs in another browser.
         if let agent = UserDefaults.standard.string(forKey: "userAgent") { webView.customUserAgent = agent }
         #endif
@@ -84,7 +86,13 @@ struct InstagramWebView: UIViewRepresentable {
         #endif
         if let testPage {
             let path = UserDefaults.standard.string(forKey: "testPath") ?? "/"
-            webView.loadHTMLString(testPage, baseURL: URL(string: "https://www.instagram.com" + path))
+            let address = URL(string: "https://www.instagram.com" + path)!
+            if UserDefaults.standard.bool(forKey: "testHistory") {
+                // As a page that was really loaded: it gets a place in the history, so steps back work.
+                webView.loadSimulatedRequest(URLRequest(url: address), responseHTML: testPage)
+            } else {
+                webView.loadHTMLString(testPage, baseURL: address)
+            }
         } else {
             Task { @MainActor in
                 let loggedIn = await coordinator.isLoggedIn(webView)

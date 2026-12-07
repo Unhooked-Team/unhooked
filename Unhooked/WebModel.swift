@@ -33,6 +33,9 @@ final class WebModel: ObservableObject {
     @Published var popup: WKWebView?
     /// True while the keyboard is up. The page then ends at the keyboard and the bottom bar steps aside.
     @Published var keyboardUp = false
+    /// The bar is drawn over the page for a moment, and the page already runs to the bottom of the
+    /// screen underneath it: on the way into a chat, until the chat is drawn.
+    @Published var barOverPage = false
     private var keyboardWatcher: KeyboardWatcher?
     /// The chat that is open, by Instagram's number for it. nil when no chat is open.
     @Published var chatThread: String?

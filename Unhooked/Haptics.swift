@@ -15,6 +15,8 @@ enum Haptics {
         case select
         /// The page is being reloaded after a pull.
         case reload
+        /// Sliding a message to reply: far enough to reply, and back again.
+        case lock, unlock
         /// Someone is calling.
         case ring
     }
@@ -32,6 +34,10 @@ enum Haptics {
             UISelectionFeedbackGenerator().selectionChanged()
         case .reload:
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case .lock:
+            UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        case .unlock:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
         case .ring:
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }

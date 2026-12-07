@@ -12,9 +12,25 @@ struct BlockToggles: View {
         ("around", "Hide around Instagram"),
     ]
 
+    /// Which sections to show. nil: all of them (the intro). A screen of its own for one section
+    /// names it here and leaves the heading off, since the screen's title says it already.
+    var only: [String]? = nil
+    var headings = true
+
+    /// The switches of one section.
+    static func blocks(in group: String) -> [Block] {
+        RuleStore.shared.file.blocks.filter { ($0.group ?? "around") == group }
+    }
+
+    /// How many of a section's switches are on, in words, for the row that leads to it.
+    static func summary(of group: String) -> String {
+        let on = blocks(in: group).filter { RuleStore.shared.isOn($0) }.count
+        return on == 0 ? "Nothing hidden" : "\(on) hidden"
+    }
+
     var body: some View {
-        ForEach(BlockToggles.groups, id: \.id) { group in
-            let blocks = store.file.blocks.filter { ($0.group ?? "around") == group.id }
+        ForEach(BlockToggles.groups.filter { only == nil || only!.contains($0.id) }, id: \.id) { group in
+            let blocks = BlockToggles.blocks(in: group.id)
             if !blocks.isEmpty {
                 Section {
                     ForEach(blocks) { block in
@@ -31,7 +47,7 @@ struct BlockToggles: View {
                         .disabled(block.locked == true)
                     }
                 } header: {
-                    Text(group.title)
+                    if headings { Text(group.title) }
                 }
             }
         }
@@ -80,6 +96,48 @@ struct ChoicePickers: View {
     }
 }
 
+/// A small coloured square with a symbol in it, as in the iPhone's own Settings.
+struct SettingsIcon: View {
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 29, height: 29)
+            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A row of the first Settings screen that leads to a screen of its own:
+/// the square, the name, and on the right what is set there now.
+struct SettingsLink<Destination: View>: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    var value: String = ""
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                SettingsIcon(symbol: symbol, color: color)
+                Text(title)
+                Spacer(minLength: 8)
+                Text(value)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+/// Settings. The first screen is short: one row per subject, each leading to a screen of its own,
+/// with the one switch people flip most (Messages only) kept at hand.
 struct SettingsView: View {
     @ObservedObject var model: WebModel
     @Environment(\.dismiss) private var dismiss
@@ -90,104 +148,78 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                BlockToggles(model: model)
-                ChoicePickers(model: model)
+                Section {
+                    SettingsLink(title: "Feed", symbol: "rectangle.stack.fill", color: .blue,
+                                 value: BlockToggles.summary(of: "feed")) {
+                        HideSettings(model: model, group: "feed", title: "Feed",
+                                     note: "What is left out of your feed. Changes apply when you close Settings.")
+                    }
+                    SettingsLink(title: "Reels", symbol: "play.rectangle.fill", color: .pink, value: reelsSummary) {
+                        ReelsSettings(model: model)
+                    }
+                    SettingsLink(title: "Around Instagram", symbol: "square.grid.2x2.fill", color: .purple,
+                                 value: BlockToggles.summary(of: "around")) {
+                        HideSettings(model: model, group: "around", title: "Around Instagram",
+                                     note: "Search, profiles and the banners Instagram puts on its pages.")
+                    }
+                } header: {
+                    Text("What Instagram shows")
+                }
 
                 Section {
-                    Toggle("Messages only", isOn: Binding(
+                    Toggle(isOn: Binding(
                         get: { store.messagesOnly },
                         set: { newValue in
                             store.messagesOnly = newValue
                             model.settingsEdits += 1
                         }
-                    ))
+                    )) {
+                        HStack(spacing: 12) {
+                            SettingsIcon(symbol: "paperplane.fill", color: .green)
+                            Text("Messages only")
+                        }
+                    }
                     if store.messagesOnlyToday, !store.messagesOnly {
                         Button("Messages only until midnight. Undo") {
                             store.messagesOnlyToday = false
                             model.settingsEdits += 1
                         }
                     }
-                    Picker("Daily limit", selection: Binding(
-                        get: { store.dailyLimit },
-                        set: { newValue in
-                            store.dailyLimit = newValue
-                            model.objectWillChange.send()
-                        }
-                    )) {
-                        Text("Off").tag(0)
-                        ForEach([15, 30, 45, 60, 90, 120], id: \.self) { Text("\($0) min").tag($0) }
+                    SettingsLink(title: "Time limits", symbol: "hourglass", color: .orange, value: limitsSummary) {
+                        LimitSettings(model: model)
                     }
-                    Picker("Break reminder", selection: Binding(
-                        get: { store.breakEvery },
-                        set: { newValue in
-                            store.breakEvery = newValue
-                            model.objectWillChange.send()
-                        }
-                    )) {
-                        Text("Off").tag(0)
-                        ForEach([10, 15, 20, 30], id: \.self) { Text("Every \($0) min").tag($0) }
-                    }
-                    LabeledContent("Time today", value: UsageTracker.shared.todayText)
                 } header: {
                     Text("Focus")
                 } footer: {
-                    Text("Messages only: Unhooked opens on your messages, and the feed and search are closed. What friends send you still opens.\n\nDaily limit: when the time is up, you choose between messages only for the rest of the day and five more minutes. Calls and messages-only time are never cut off.\n\nBreak reminder: a line at the top of the screen after that long in one go.")
+                    Text("Messages only opens Unhooked on your messages and closes the feed and search. Today so far: \(UsageTracker.shared.todayText.lowercased()).")
                 }
 
                 Section {
-                    Toggle("Greyscale", isOn: Binding(
-                        get: { store.greyscale },
-                        set: { newValue in
-                            store.greyscale = newValue
-                            model.settingsEdits += 1
-                        }
-                    ))
-                    Toggle("Haptics", isOn: Binding(
-                        get: { store.haptics },
-                        set: { newValue in
-                            store.haptics = newValue
-                            model.objectWillChange.send()
-                            Haptics.play(.select)
-                        }
-                    ))
-                } header: {
-                    Text("Look and feel")
-                } footer: {
-                    Text("Greyscale turns everything grey, which makes scrolling less tempting. Haptics are the small taps in the hand when you like, save or send, and on the bottom bar.")
-                }
-
-                Section {
-                    NavigationLink {
+                    SettingsLink(title: "Look and feel", symbol: "paintbrush.fill", color: .indigo, value: lookSummary) {
+                        LookSettings(model: model)
+                    }
+                    SettingsLink(title: "Lab", symbol: "flask.fill", color: .teal,
+                                 value: store.callsBeta ? "Calls on" : "") {
                         LabView(model: model)
-                    } label: {
-                        Label("Lab", systemImage: "flask")
                     }
-                    NavigationLink {
+                    SettingsLink(title: "About Unhooked", symbol: "info", color: .gray, value: AppInfo.version) {
                         AboutView()
-                    } label: {
-                        Label("About Unhooked", systemImage: "info.circle")
                     }
-                    Button {
+                } header: {
+                    Text("Unhooked")
+                }
+
+                Section {
+                    Button("Show the intro again") {
                         dismiss()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                             model.showIntro = true
                         }
-                    } label: {
-                        Label("Show the intro again", systemImage: "sparkles")
                     }
-                } header: {
-                    Text("More")
-                } footer: {
-                    Text("The Lab holds experiments and betas, such as calls.")
-                }
-
-                Section {
                     Button("Reset all settings") { askReset = true }
                     Button("Log out of Instagram", role: .destructive) { askLogOut = true }
-                } header: {
-                    Text("Data")
                 } footer: {
-                    Text("Unhooked \(AppInfo.version). Changes apply when you close this screen.\nUnhooked is not affiliated with, endorsed by or sponsored by Instagram or Meta.")
+                    Text("Unhooked is not affiliated with, endorsed by or sponsored by Instagram or Meta.")
                 }
             }
             .alert("Reset all settings?", isPresented: $askReset) {
@@ -219,4 +251,138 @@ struct SettingsView: View {
         }
     }
 
+    // What is set now, in a word or two, for the right-hand side of each row.
+
+    private var reelsSummary: String {
+        guard let choice = store.file.choices.first(where: { $0.id == "dmReels" }) else { return "Hidden" }
+        switch store.value(of: choice) {
+        case "none": return "Hidden, none in messages"
+        case "free": return "Hidden, free in messages"
+        default: return "Hidden"
+        }
+    }
+
+    private var limitsSummary: String {
+        if store.dailyLimit > 0 { return "\(store.dailyLimit) min a day" }
+        if store.breakEvery > 0 { return "Break every \(store.breakEvery) min" }
+        return "Off"
+    }
+
+    private var lookSummary: String {
+        store.greyscale ? "Greyscale" : ""
+    }
+}
+
+/// Settings > Feed, and Settings > Around Instagram: the switches of one section.
+struct HideSettings: View {
+    @ObservedObject var model: WebModel
+    let group: String
+    let title: String
+    let note: String
+
+    var body: some View {
+        Form {
+            BlockToggles(model: model, only: [group], headings: false)
+            Section {
+            } footer: {
+                Text(note)
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings > Reels: the one thing that cannot be switched back on, and what happens to Reels friends send.
+struct ReelsSettings: View {
+    @ObservedObject var model: WebModel
+
+    var body: some View {
+        Form {
+            BlockToggles(model: model, only: ["always"], headings: false)
+            ChoicePickers(model: model)
+        }
+        .navigationTitle("Reels")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings > Time limits.
+struct LimitSettings: View {
+    @ObservedObject var model: WebModel
+    private let store = RuleStore.shared
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Today so far", value: UsageTracker.shared.todayText)
+            }
+            Section {
+                Picker("Daily limit", selection: Binding(
+                    get: { store.dailyLimit },
+                    set: { newValue in
+                        store.dailyLimit = newValue
+                        model.objectWillChange.send()
+                    }
+                )) {
+                    Text("Off").tag(0)
+                    ForEach([15, 30, 45, 60, 90, 120], id: \.self) { Text("\($0) min").tag($0) }
+                }
+            } footer: {
+                Text("When the time is up, you choose between messages only for the rest of the day and five more minutes. Calls and messages-only time are never cut off.")
+            }
+            Section {
+                Picker("Break reminder", selection: Binding(
+                    get: { store.breakEvery },
+                    set: { newValue in
+                        store.breakEvery = newValue
+                        model.objectWillChange.send()
+                    }
+                )) {
+                    Text("Off").tag(0)
+                    ForEach([10, 15, 20, 30], id: \.self) { Text("Every \($0) min").tag($0) }
+                }
+            } footer: {
+                Text("A line at the top of the screen after that long in one go.")
+            }
+        }
+        .navigationTitle("Time limits")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings > Look and feel.
+struct LookSettings: View {
+    @ObservedObject var model: WebModel
+    private let store = RuleStore.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Greyscale", isOn: Binding(
+                    get: { store.greyscale },
+                    set: { newValue in
+                        store.greyscale = newValue
+                        model.settingsEdits += 1
+                    }
+                ))
+            } footer: {
+                Text("Turns everything grey, which makes scrolling less tempting.")
+            }
+            Section {
+                Toggle("Haptics", isOn: Binding(
+                    get: { store.haptics },
+                    set: { newValue in
+                        store.haptics = newValue
+                        model.objectWillChange.send()
+                        Haptics.play(.select)
+                    }
+                ))
+            } footer: {
+                Text("The small taps in the hand when you like, save or send, and on the bottom bar.")
+            }
+        }
+        .navigationTitle("Look and feel")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 }

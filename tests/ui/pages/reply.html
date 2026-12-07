@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Test page for swipe to reply. It stands in for a chat: each message is a row that holds a bubble and a
+     see-through "Reply" button labelled the way Instagram labels its own. Pressing that button shows the
+     "Replying to" line above the text field. -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>html,body{margin:0;background:#fff;font:17px -apple-system;height:100%}body{height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+h1{margin:0;height:60px;line-height:60px;padding:0 16px;font-size:20px;background:#eef;flex:none}
+#list{flex:1;overflow-y:auto}
+.row{height:80px;display:flex;align-items:center;padding:0 16px;gap:8px}
+.row.sent{flex-direction:row-reverse}
+.av{width:28px;height:28px;border-radius:50%;background:#bbb;flex:none}
+.bubble{width:200px;box-sizing:border-box;padding:12px 16px;border-radius:22px;background:#e9e9ee}
+.sent .bubble{background:#3b82f6;color:#fff}
+.acts{opacity:0;display:flex}.act{width:28px;height:28px}
+#replying{display:none;padding:8px 16px;font-size:14px;background:#f4f4f8;border-top:1px solid #ccc}
+#bar{padding:8px 8px 40px;border-top:1px solid #ccc;flex:none}textarea{width:100%;box-sizing:border-box;font-size:16px}</style></head>
+<body><h1>REPLY TEST</h1><div id="list"><div class="row got"><div class="av"></div><div class="bubble">hey</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="hey"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row sent"><div class="bubble">on my way</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="on my way"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row got"><div class="av"></div><div class="bubble">did you see this?</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="did you see this?"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row sent"><div class="bubble">yes, just now</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="yes, just now"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row got"><div class="av"></div><div class="bubble">ok good</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="ok good"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row sent"><div class="bubble">see you there</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="see you there"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row got"><div class="av"></div><div class="bubble">finally</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="finally"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row sent"><div class="bubble">you deserve it</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="you deserve it"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row got"><div class="av"></div><div class="bubble">one more</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="one more"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row sent"><div class="bubble">and another</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="and another"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row got"><div class="av"></div><div class="bubble">last one</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="last one"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div><div class="row sent"><div class="bubble">really the last</div><div class="acts"><div role="button" class="act" aria-label="Reply to message from tester" data-text="really the last"><svg aria-label="Reply to message from tester" width="16" height="16"></svg></div></div></div></div>
+<div id="replying"></div>
+<div id="bar"><textarea id="box" rows="1" placeholder="Message"></textarea></div>
+<script>
+  document.querySelectorAll('.act').forEach(function (a) {
+    a.addEventListener('click', function () {
+      var line = document.getElementById('replying');
+      line.style.display = 'block';
+      line.textContent = 'Replying to tester: ' + a.getAttribute('data-text');
+      document.title = 'replying:' + a.getAttribute('data-text');
+    });
+  });
+</script></body></html>

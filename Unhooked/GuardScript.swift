@@ -249,9 +249,19 @@ enum GuardScript {
           lines.push(selector + ':not([data-unhooked-keep]) { display: none !important; }');
         });
         // Unhooked draws its own bottom bar, so Instagram's is taken out (tagged by tagBar below).
-        if (ownBar) { lines.push('[data-unhooked-bar] { display: none !important; }'); }
+        if (ownBar) {
+          lines.push('[data-unhooked-bar] { display: none !important; }');
+          // The comments page keeps a strip free at the bottom for Instagram's bar, which is not there.
+          // The column of comments (three boxes, one inside the other) is told to run all the way down,
+          // so the "Add a comment" box sits at the bottom of the page and not 50 points above it.
+          var column = "html[data-unhooked-comments] main[role='main'] > div:only-child";
+          lines.push(column + ', ' + column + ' > div:only-child, ' + column + ' > div:only-child > div:only-child' +
+            ' { height: calc(100vh - 45px) !important; }');
+        }
         // App feel: no grey flash on taps, no "Open in new tab / Copy link" popup on a long press.
         lines.push('* { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }');
+        // A long press on a picture or a link would lift it off the page to be dragged, as in Safari.
+        lines.push('img, a, svg { -webkit-user-drag: none; }');
         // Things this script hides by tagging them.
         lines.push('[data-unhooked-typing], [data-unhooked-hidden] { display: none !important; }');
         if (rules.greyscale) {
@@ -276,6 +286,7 @@ enum GuardScript {
       var lastPage = null;
       var lastFeedEnd = false;
       var lastThread = '';
+      var lastComments = false;
       function markPage() {
         var root = document.documentElement;
         if (!root) { return; }
@@ -284,6 +295,11 @@ enum GuardScript {
         if (names !== lastPage) {
           lastPage = names;
           root.setAttribute('data-unhooked-page', names);
+        }
+        var comments = /\/comments\/?$/.test(location.pathname);
+        if (comments !== lastComments && root.removeAttribute) {
+          lastComments = comments;
+          if (comments) { root.setAttribute('data-unhooked-comments', '1'); } else { root.removeAttribute('data-unhooked-comments'); }
         }
         var chat = /^\/direct\/t\/(\d+)/.exec(location.pathname);
         var thread = chat ? chat[1] : '';
@@ -589,17 +605,54 @@ enum GuardScript {
       }
       var hadBar = false;
       var movedAt = 0;
+      // Where the page was before its latest move, and where it is now.
+      var cameFrom = '';
+      var nowAt = location.pathname;
+      var watchBar = null;
       function moved() {
         movedAt = Date.now();
+        cameFrom = nowAt;
+        nowAt = location.pathname;
         // Look again once the grace period below is over.
         setTimeout(reportBar, 2600);
         bannerBurst();
+        // For a second, look many times: the bar should change in the same instant as the page does.
+        if (watchBar) { clearInterval(watchBar); }
+        var looks = 0;
+        watchBar = setInterval(function () {
+          looks += 1;
+          reportBar();
+          if (looks >= 22) { clearInterval(watchBar); watchBar = null; }
+        }, 45);
       }
+      // Is a chat what is on screen right now? The address changes before Instagram has redrawn.
+      function chatOnScreen() {
+        return !!document.querySelector("svg[aria-label='Conversation information']");
+      }
+      function isChat(path) { return /^\/direct\/t\//.test(path); }
+      // Set by wantsBar: the bar should lie over the page, which already runs to the bottom under it.
+      var barOver = false;
       function wantsBar(path) {
+        barOver = false;
+        var justMoved = Date.now() - movedAt < 900;
         // Never inside a chat, a story or the login pages.
-        if (/^\/(direct\/t|stories|accounts|challenge)\//.test(path)) { return false; }
+        if (/^\/(direct\/t|stories|accounts|challenge)\//.test(path)) {
+          // Into a chat from the messages list: the list stays on screen for a moment while the chat
+          // loads. The bar stays with it and goes in the instant the chat is drawn, not before.
+          // Meanwhile the page grows to the chat's height behind the bar, so the chat is drawn in the
+          // right place from its first frame.
+          if (justMoved && isChat(path) && cameFrom.indexOf('/direct/') === 0 && !isChat(cameFrom) && !chatOnScreen()) {
+            barOver = true;
+            return true;
+          }
+          return false;
+        }
         // Instagram has no bar in the messages list. Unhooked adds one.
-        if (path.indexOf('/direct/') === 0) { return true; }
+        if (path.indexOf('/direct/') === 0) {
+          // Out of a chat: the chat is still on screen for a moment. The bar comes when the list does.
+          if (justMoved && isChat(cameFrom) && chatOnScreen()) { return false; }
+          return true;
+        }
         // Everywhere else: where Instagram has its own.
         if (barEl && barEl.isConnected) { hadBar = true; return true; }
         // The feed, search and your own profile always have one. No need to wait for Instagram to draw it.
@@ -614,7 +667,7 @@ enum GuardScript {
         var show = wantsBar(path);
         var tab = path.indexOf('/direct/') === 0 ? 'messages' : path === home ? 'home' : path.indexOf('/explore') === 0 ? 'search' :
           (profilePath && path.indexOf(profilePath) === 0) ? 'profile' : '';
-        var state = JSON.stringify({ type: 'bar', show: show, tab: tab, profile: profilePath, avatar: avatar, unread: unreadMessages() });
+        var state = JSON.stringify({ type: 'bar', show: show, over: barOver, tab: tab, profile: profilePath, avatar: avatar, unread: unreadMessages() });
         if (state !== lastBar) {
           lastBar = state;
           tellApp(JSON.parse(state));
@@ -936,14 +989,70 @@ enum GuardScript {
         if (icon) { return icon.getAttribute('aria-label') || ''; }
         return (button.textContent || '').trim().slice(0, 20);
       }
-      document.addEventListener('click', function (event) {
-        var button = smallButton(event.target);
-        if (!button) { return; }
+      // The heart, painted by Unhooked the moment the finger lifts. Instagram's own heart can take a
+      // moment to change. Ours lies on top until Instagram's has caught up, then goes away.
+      // Should Instagram not follow (the like failed), ours goes after a few seconds and the truth shows.
+      var HEART = 'M12 21s-7.5-4.6-10-9.1C.4 8.9 1.9 5 5.6 4.3c2-.4 3.9.5 5 2 .5.6.9 1.2 1.4 1.2s.9-.6 1.4-1.2c1.1-1.5 3-2.4 5-2 3.7.7 5.2 4.6 3.6 7.6C19.5 16.4 12 21 12 21z';
+      function paintHeart(button, liked) {
+        var icon = button.querySelector ? button.querySelector('svg[aria-label]') : null;
+        if (!icon || !document.body || !document.createElement) { return; }
+        var box = icon.getBoundingClientRect();
+        if (!box.width) { return; }
+        var ours = document.createElement('div');
+        ours.setAttribute('data-unhooked-heart', '1');
+        ours.style.cssText = 'position:absolute;pointer-events:none;z-index:6;left:' + (box.left + window.scrollX) + 'px;top:' +
+          (box.top + window.scrollY) + 'px;width:' + box.width + 'px;height:' + box.height + 'px;color:' + getComputedStyle(icon).color +
+          ';transition:transform 0.16s ease-out;transform:scale(' + (liked ? '0.7' : '1') + ');';
+        ours.innerHTML = '<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="' + HEART + '" ' +
+          (liked ? 'fill="#ff3040"' : 'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"') + '/></svg>';
+        document.body.appendChild(ours);
+        icon.style.visibility = 'hidden';
+        nextFrame(function () { ours.style.transform = 'scale(' + (liked ? '1.12' : '1') + ')'; setTimeout(function () { ours.style.transform = 'scale(1)'; }, 170); });
+        var want = liked ? 'Unlike' : 'Like';
+        var tries = 0;
+        var timer = setInterval(function () {
+          tries++;
+          var now = button.isConnected ? button.querySelector('svg[aria-label]') : null;
+          var caughtUp = !now || now.getAttribute('aria-label') === want;
+          if (caughtUp || tries > 60) {
+            clearInterval(timer);
+            if (ours.parentNode) { ours.parentNode.removeChild(ours); }
+            if (icon.style) { icon.style.visibility = ''; }
+            if (now && now.style) { now.style.visibility = ''; }
+          }
+        }, 50);
+      }
+
+      // What a small button means, and the tap in the hand for it.
+      function tapOn(button, paint) {
         var label = labelOfButton(button);
-        if (label === 'Like') { tellApp({ type: 'haptic', kind: 'like' }); }
-        else if (label === 'Unlike') { tellApp({ type: 'haptic', kind: 'unlike' }); }
-        else if (label === 'Save' || label === 'Remove') { tellApp({ type: 'haptic', kind: 'save' }); }
-        else if (label === 'Send' && /^\/direct\//.test(location.pathname)) { tellApp({ type: 'haptic', kind: 'send' }); }
+        if (label === 'Like') { tellApp({ type: 'haptic', kind: 'like' }); if (paint) { paintHeart(button, true); } return true; }
+        if (label === 'Unlike') { tellApp({ type: 'haptic', kind: 'unlike' }); if (paint) { paintHeart(button, false); } return true; }
+        if (label === 'Save' || label === 'Remove') { tellApp({ type: 'haptic', kind: 'save' }); return true; }
+        if (label === 'Send' && /^\/direct\//.test(location.pathname)) { tellApp({ type: 'haptic', kind: 'send' }); return true; }
+        return false;
+      }
+      // The finger lifting is the moment that counts: the tap in the hand and the heart come then,
+      // not when Instagram's page gets round to it. The "click" that follows is then left alone.
+      var tappedAt = 0;
+      var pressed = null;
+      document.addEventListener('touchstart', function (event) {
+        var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+        var button = touch ? smallButton(event.target) : null;
+        pressed = button ? { button: button, x: touch.clientX, y: touch.clientY, time: Date.now() } : null;
+      }, { passive: true, capture: true });
+      document.addEventListener('touchend', function (event) {
+        var down = pressed;
+        pressed = null;
+        var touch = event.changedTouches && event.changedTouches[0];
+        if (!down || !touch) { return; }
+        if (Date.now() - down.time > 600 || Math.abs(touch.clientX - down.x) > 10 || Math.abs(touch.clientY - down.y) > 10) { return; }
+        if (tapOn(down.button, true)) { tappedAt = Date.now(); }
+      }, { passive: true, capture: true });
+      document.addEventListener('click', function (event) {
+        if (Date.now() - tappedAt < 700) { return; }
+        var button = smallButton(event.target);
+        if (button) { tapOn(button, false); }
       }, { passive: true, capture: true });
 
       // A double tap on a photo. Whether it liked the post is Instagram's business, so the tap in the hand
@@ -981,6 +1090,169 @@ enum GuardScript {
         }, 40);
       }, { passive: true, capture: true });
       document.addEventListener('touchcancel', function () { endPull(false); }, { passive: true, capture: true });
+
+      // ---------------------------------------------------------------- keyboard: flick the message box down
+      // Dragging the messages down into the keyboard is handled by the app (the keyboard follows the finger).
+      // The box you type in does not scroll, so a drag that starts on it is seen here: far enough down and
+      // the typing ends, which puts the keyboard away.
+      var boxDrag = null;
+      function typingBarHolds(target) {
+        var el = document.activeElement;
+        if (!isTyping(el)) { return false; }
+        // The whole strip the box sits in: the box and the buttons beside it.
+        for (var i = 0; el.parentElement && i < 8; i++) {
+          if (el.getBoundingClientRect().width >= window.innerWidth * 0.8) { break; }
+          el = el.parentElement;
+        }
+        return !!(el.contains && el.contains(target));
+      }
+      document.addEventListener('touchstart', function (event) {
+        var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+        boxDrag = touch && typingBarHolds(event.target) ? { x: touch.clientX, y: touch.clientY } : null;
+      }, { passive: true, capture: true });
+      document.addEventListener('touchmove', function (event) {
+        if (!boxDrag) { return; }
+        var touch = event.touches && event.touches[0];
+        if (!touch) { boxDrag = null; return; }
+        var dy = touch.clientY - boxDrag.y;
+        if (dy > 28 && dy > Math.abs(touch.clientX - boxDrag.x) * 1.5) {
+          boxDrag = null;
+          if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); }
+        }
+      }, { passive: true, capture: true });
+
+      // ---------------------------------------------------------------- swipe to reply
+      // In a chat, slide a message sideways to reply to it, as in Instagram's own app: a message from
+      // someone else slides right, your own slides left. A round arrow grows where the message was.
+      // Far enough and it "locks": the arrow changes colour and the hand gets a tap. Let go and the
+      // reply starts. Slide back first and it unlocks, with a lighter tap, and nothing happens.
+      //
+      // The reply itself is Instagram's: every message has a "Reply" button of Instagram's own next to
+      // it (it stays see-through until a mouse is over it). Letting go presses that button.
+      // No such button on a message means no slide for it either.
+      var REPLY = "[aria-label^='Reply to message from'], [aria-label='Reply to this message']";
+      var LOCK_AT = 56;
+      function replyButtonsIn(el) {
+        var found = el.querySelectorAll ? el.querySelectorAll(REPLY) : [];
+        var out = [];
+        for (var i = 0; i < found.length; i++) {
+          var b = (found[i].closest && found[i].closest("[role='button'], button")) || found[i];
+          if (out.indexOf(b) < 0) { out.push(b); }
+        }
+        return out;
+      }
+      // The message under the finger: the smallest box around it that holds exactly one Reply button.
+      function messageRowOf(target) {
+        var el = target;
+        var below = null;
+        for (var i = 0; el && el !== document.body && i < 16; i++) {
+          var buttons = replyButtonsIn(el);
+          if (buttons.length === 1) {
+            if (buttons[0].contains && buttons[0].contains(target)) { return null; }
+            return { row: el, button: buttons[0], mover: below || el };
+          }
+          if (buttons.length > 1) { return null; }
+          below = el;
+          el = el.parentElement;
+        }
+        return null;
+      }
+      var ARROW = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 7.5 4 12.5l5.5 5"/><path d="M4 12.5h10a6 6 0 0 1 6 6"/></svg>';
+      var swipe = null;
+      function swipeStart(event) {
+        swipe = null;
+        if (!/^\/direct\/t\//.test(location.pathname)) { return; }
+        var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+        // The left edge belongs to the swipe back.
+        if (!touch || touch.clientX < 24) { return; }
+        var target = event.target;
+        if (!target || !target.closest || target.closest("[role='textbox'], textarea, input, [role='dialog']")) { return; }
+        var found = messageRowOf(target);
+        if (!found) { return; }
+        var bubble = target.getBoundingClientRect();
+        // Your own messages sit on the right and slide left.
+        var sent = window.innerWidth - bubble.right < bubble.left;
+        swipe = { x: touch.clientX, y: touch.clientY, button: found.button, mover: found.mover, dir: sent ? -1 : 1,
+                  bubble: bubble, active: false, locked: false, mark: null };
+      }
+      function paintMark(off) {
+        var s = swipe;
+        if (!s || !s.mark) { return; }
+        var p = Math.max(0, Math.min(1, (off - 14) / (LOCK_AT - 14)));
+        var ink = getComputedStyle(document.body).color || '#888';
+        var paper = getComputedStyle(document.body).backgroundColor;
+        if (!paper || paper === 'transparent' || paper === 'rgba(0, 0, 0, 0)') { paper = getComputedStyle(document.documentElement).backgroundColor || '#fff'; }
+        s.mark.style.opacity = s.locked ? '1' : String(0.85 * p);
+        s.mark.style.transform = 'scale(' + (s.locked ? 1 : 0.55 + 0.4 * p) + ')';
+        s.mark.style.background = s.locked ? ink : 'rgba(128,128,128,0.3)';
+        s.mark.style.color = s.locked ? paper : ink;
+      }
+      function swipeMove(event) {
+        var s = swipe;
+        if (!s) { return; }
+        var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+        if (!touch) { swipeEnd(true); return; }
+        var dx = (touch.clientX - s.x) * s.dir;
+        var dy = touch.clientY - s.y;
+        if (!s.active) {
+          // Up or down first: that is scrolling, and this touch is left alone from here on.
+          if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { swipe = null; return; }
+          if (dx < 10 || dx < Math.abs(dy) * 1.5) { return; }
+          s.active = true;
+          s.mover.style.transition = 'none';
+          s.mover.style.willChange = 'transform';
+          var mark = document.createElement('div');
+          mark.id = 'unhooked-reply';
+          var size = 32;
+          var left = s.dir > 0 ? s.bubble.left + 2 : s.bubble.right - size - 2;
+          mark.style.cssText = 'position:fixed;z-index:40;pointer-events:none;width:' + size + 'px;height:' + size + 'px;border-radius:50%;' +
+            'display:flex;align-items:center;justify-content:center;opacity:0;transition:transform 0.12s ease-out,background 0.12s,color 0.12s;' +
+            'left:' + Math.round(left) + 'px;top:' + Math.round(s.bubble.top + s.bubble.height / 2 - size / 2) + 'px;';
+          mark.innerHTML = ARROW;
+          document.body.appendChild(mark);
+          s.mark = mark;
+        }
+        // The list must not scroll while a message is being slid.
+        if (event.cancelable && event.preventDefault) { event.preventDefault(); }
+        var pull = Math.max(0, dx - 10);
+        var free = LOCK_AT + 16;
+        var off = Math.min(pull <= free ? pull : free + (pull - free) * 0.2, 112);
+        s.mover.style.transform = 'translateX(' + (off * s.dir) + 'px)';
+        var locked = off >= LOCK_AT;
+        if (locked !== s.locked) {
+          s.locked = locked;
+          tellApp({ type: 'haptic', kind: locked ? 'lock' : 'unlock' });
+        }
+        paintMark(off);
+      }
+      function swipeEnd(cancelled) {
+        var s = swipe;
+        swipe = null;
+        if (!s || !s.active) { return; }
+        s.mover.style.transition = 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)';
+        s.mover.style.transform = '';
+        setTimeout(function () { s.mover.style.transition = ''; s.mover.style.willChange = ''; }, 260);
+        if (s.mark) {
+          s.mark.style.opacity = '0';
+          setTimeout(function () { if (s.mark.parentNode) { s.mark.parentNode.removeChild(s.mark); } }, 180);
+        }
+        if (s.locked && !cancelled) {
+          tellApp({ type: 'reply' });
+          s.button.click();
+          // Straight to typing, as in the app.
+          var focus = function () {
+            var box = document.querySelector("[role='textbox'][contenteditable='true'], textarea");
+            if (box && box.focus) { box.focus(); }
+          };
+          focus();
+          setTimeout(focus, 150);
+        }
+      }
+      document.addEventListener('touchstart', swipeStart, { passive: true, capture: true });
+      // Not passive: this one has to be able to hold the list still. It does nothing unless a message is being slid.
+      document.addEventListener('touchmove', swipeMove, { passive: false, capture: true });
+      document.addEventListener('touchend', function () { swipeEnd(false); }, { passive: true, capture: true });
+      document.addEventListener('touchcancel', function () { swipeEnd(true); }, { passive: true, capture: true });
 
       // ---------------------------------------------------------------- testing aid: what is the feed doing?
 

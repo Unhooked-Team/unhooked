@@ -265,25 +265,105 @@ final class GestureTests: XCTestCase {
         shot("haptics-1-after")
     }
 
+    /// Swipe to reply, on a stand-in chat. A message from someone else is slid right and held (picture),
+    /// then let go: the reply starts. A short slide does nothing. One of your own is slid left.
+    /// Up and down still scrolls the list.
+    func testSwipeReply() {
+        DebugMark.path = "\(out)/reply.log"
+        launch("reply", page: "reply.html", path: "/direct/t/123/", wait: 3)
+        DebugMark.write("slide a received message right, hold, let go")
+        drag(from: (0.30, 0.185), to: (0.62, 0.185), picture: "reply-1-held")
+        sleep(1)
+        shot("reply-2-replying")
+        DebugMark.write("short slide")
+        drag(from: (0.30, 0.368), to: (0.36, 0.368))
+        DebugMark.write("slide one of your own left")
+        drag(from: (0.80, 0.277), to: (0.45, 0.277))
+        sleep(1)
+        shot("reply-3-own")
+        DebugMark.write("scroll the list")
+        drag(from: (0.5, 0.60), to: (0.5, 0.30))
+        shot("reply-4-scrolled")
+    }
+
+    /// The keyboard in a chat, on a stand-in for the messages list and a chat (tests/ui/pages/dm.html):
+    /// the bar leaves in step with the list, the page ends at the keyboard, dragging the messages down
+    /// into the keyboard or flicking the message box down puts it away, and it leaves with a swipe back.
+    func testKeyboard() {
+        DebugMark.path = "\(out)/keyboard.log"
+        launch("keyboard", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"], wait: 4)
+        shot("kb-0-list")
+        DebugMark.write("tap a chat in the list")
+        point(0.5, 0.30).tap()
+        usleep(120_000)
+        shot("kb-1-just-tapped")
+        sleep(1)
+        shot("kb-2-chat")
+        DebugMark.write("tap the message box")
+        point(0.4, 0.925).tap()
+        sleep(2)
+        shot("kb-3-keyboard-up")
+        DebugMark.write("drag the messages down into the keyboard")
+        drag(from: (0.5, 0.35), to: (0.5, 0.80), picture: "kb-4-dragging")
+        sleep(1)
+        shot("kb-5-after-drag")
+        DebugMark.write("tap the message box again")
+        point(0.4, 0.925).tap()
+        sleep(2)
+        shot("kb-6-keyboard-again")
+        DebugMark.write("flick the message box down")
+        drag(from: (0.4, 0.555), to: (0.4, 0.68))
+        sleep(1)
+        shot("kb-7-after-flick")
+        DebugMark.write("tap the message box, then start a swipe back and call it off")
+        point(0.4, 0.925).tap()
+        sleep(2)
+        drag(from: (0.0, 0.3), to: (0.25, 0.3), picture: "kb-8a-short-swipe-held")
+        sleep(1)
+        shot("kb-8b-called-off")
+        DebugMark.write("swipe back out of the chat")
+        drag(from: (0.0, 0.3), to: (0.6, 0.3), picture: "kb-8-swipe-held")
+        usleep(150_000)
+        shot("kb-9-just-after")
+        sleep(1)
+        shot("kb-10-list-again")
+        DebugMark.write("tap the search box in the list, where the bar is showing")
+        point(0.75, 0.095).tap()
+        sleep(2)
+        shot("kb-11-search-keyboard")
+        DebugMark.write("drag the list down into the keyboard")
+        drag(from: (0.5, 0.30), to: (0.5, 0.85))
+        sleep(1)
+        shot("kb-12-search-after")
+    }
+
     /// Settings: the Lab and About are screens of their own, and calls are a switch in the Lab.
     func testSettingsScreens() {
         launch("settings", page: "plain.html", path: "/", extra: ["-openSettings", "YES"], wait: 3)
-        shot("settings-0-top")
+        shot("settings-0-main")
+        func open(_ name: String, picture: String) {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
+            sleep(1)
+            shot(picture)
+        }
+        func back() {
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(1)
+        }
+        open("Feed", picture: "settings-1-feed")
+        back()
+        open("Reels", picture: "settings-2-reels")
+        back()
+        open("Time limits", picture: "settings-3-limits")
+        back()
+        open("Look and feel", picture: "settings-4-look")
+        back()
+        open("Lab", picture: "settings-5-lab")
+        back()
+        open("About Unhooked", picture: "settings-6-about")
         app.swipeUp()
         sleep(1)
-        shot("settings-1-focus")
-        // Settings has grown: keep going until the bottom is reached.
-        for _ in 0..<4 { app.swipeUp() }
-        sleep(1)
-        shot("settings-1-bottom")
-        app.buttons["Lab"].firstMatch.tap()
-        sleep(1)
-        shot("settings-2-lab")
-        app.navigationBars.buttons.firstMatch.tap()
-        sleep(1)
-        app.buttons["About Unhooked"].firstMatch.tap()
-        sleep(1)
-        shot("settings-3-about")
+        shot("settings-7-about-lower")
     }
 
     // MARK: Focus

@@ -65,29 +65,83 @@ struct LabView: View {
     }
 }
 
+/// One line of the About screen: a symbol, what it is about, and a sentence under it.
+private struct AboutRow: View {
+    let symbol: String
+    let title: String
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 20))
+                .foregroundStyle(.tint)
+                .frame(width: 28)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 /// Settings > About. What the app is, what changed, and how to reach its maker.
 /// The contact rows come from AppInfo and stay hidden until they are filled in there.
 struct AboutView: View {
     var body: some View {
         Form {
             Section {
-                VStack(spacing: 6) {
+                VStack(spacing: 4) {
+                    Image("AboutIcon")
+                        .resizable()
+                        .frame(width: 76, height: 76)
+                        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                        .padding(.bottom, 8)
+                        .accessibilityHidden(true)
                     Text("Unhooked")
                         .font(.title2.weight(.bold))
-                    Text("Version \(AppInfo.version)")
-                        .font(.subheadline)
+                    Text("Instagram without Reels")
                         .foregroundStyle(.secondary)
+                    Text("Version \(AppInfo.version)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
                     if !AppInfo.madeBy.isEmpty {
                         Text(AppInfo.madeBy)
-                            .font(.subheadline)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    Text("Instagram without Reels.")
-                        .font(.subheadline)
-                        .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
+                .listRowBackground(Color.clear)
+            }
+
+            Section {
+                AboutRow(symbol: "lock.fill", title: "Between you and Instagram",
+                         text: "Your login, messages and photos never pass through Unhooked.")
+                AboutRow(symbol: "eye.slash.fill", title: "Nothing is collected",
+                         text: "No server of its own, no ads, no tracking.")
+                AboutRow(symbol: "iphone", title: "Kept on this iPhone",
+                         text: "Your settings and the time counter stay here.")
+                if let url = URL(string: AppInfo.privacyPolicy), !AppInfo.privacyPolicy.isEmpty {
+                    Link(destination: url) { Text("Privacy and support") }
+                }
+            } header: {
+                Text("Privacy")
+            }
+
+            Section {
+                AboutRow(symbol: "arrow.triangle.2.circlepath", title: "Instagram changes its site often",
+                         text: "If something hidden shows up again, or a page looks broken, an update of Unhooked is usually all it takes.")
+                AboutRow(symbol: "phone.fill", title: "Calls are a beta",
+                         text: "Instagram's site for phones has none. Switch them on in the Lab.")
+            } header: {
+                Text("Good to know")
             }
 
             if hasContact {
@@ -103,38 +157,13 @@ struct AboutView: View {
                        let url = URL(string: "https://apps.apple.com/app/id\(AppInfo.appStoreID)?action=write-review") {
                         Link(destination: url) { Label("Rate Unhooked", systemImage: "star") }
                     }
-                    if let url = URL(string: AppInfo.privacyPolicy), !AppInfo.privacyPolicy.isEmpty {
-                        Link(destination: url) { Label("Privacy and support", systemImage: "hand.raised") }
-                    }
                 } header: {
                     Text("Contact")
                 }
             }
 
             Section {
-                Text("Unhooked shows instagram.com and hides parts of it. Your login, messages and photos stay between you and Instagram. Unhooked has no server of its own, shows no ads and collects nothing about you. Your settings and the time counter are kept on this iPhone only.")
-            } header: {
-                Text("Privacy")
-            }
-
-            Section {
-                Text("Unhooked changes how Instagram's website looks, and Instagram changes that website often. When something that used to be hidden shows up again, or a page looks broken, an update of Unhooked is usually all it takes.\n\nCalls are the hard case: Instagram's site for phones has none. They are in the Lab as a beta.")
-            } header: {
-                Text("Good to know")
-            }
-
-            ForEach(AppInfo.changes, id: \.version) { change in
-                Section {
-                    ForEach(change.lines, id: \.self) { line in
-                        Label(line, systemImage: "plus.circle.fill")
-                            .font(.subheadline)
-                    }
-                } header: {
-                    Text("What's new in \(change.version)")
-                }
-            }
-
-            Section {
+                NavigationLink("What's new") { WhatsNewView() }
             } footer: {
                 Text("Unhooked is not affiliated with, endorsed by or sponsored by Instagram or Meta.")
             }
@@ -144,7 +173,7 @@ struct AboutView: View {
     }
 
     private var hasContact: Bool {
-        !(AppInfo.feedbackEmail.isEmpty && AppInfo.website.isEmpty && AppInfo.privacyPolicy.isEmpty)
+        !(AppInfo.feedbackEmail.isEmpty && AppInfo.website.isEmpty)
     }
 
     /// A new email with the subject and the app version already filled in.
@@ -155,5 +184,24 @@ struct AboutView: View {
         parts.path = AppInfo.feedbackEmail
         parts.queryItems = [URLQueryItem(name: "subject", value: "Unhooked \(AppInfo.version)")]
         return parts.url
+    }
+}
+
+/// Settings > About > What's new: the list of changes, version by version.
+struct WhatsNewView: View {
+    var body: some View {
+        Form {
+            ForEach(AppInfo.changes, id: \.version) { change in
+                Section {
+                    ForEach(change.lines, id: \.self) { line in
+                        Text(line)
+                    }
+                } header: {
+                    Text("Version \(change.version)")
+                }
+            }
+        }
+        .navigationTitle("What's new")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

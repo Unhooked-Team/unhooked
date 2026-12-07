@@ -17,12 +17,13 @@ Status: in development. It is not on the App Store yet. You can build it yoursel
 | Around Instagram | Switches for the Explore grid (search still works), suggested people, the Threads button and the "Use the app" banner |
 | Reels sent in messages | Play and swipe freely, play only the one sent, or don't open them |
 | Focus | Messages only, a daily limit, a break reminder, and the time spent today |
+| Messages | Swipe a message sideways to reply, as in Instagram's own app |
 | Look and feel | Unhooked's own bottom bar, pull down to reload, smooth swipe back, haptics, greyscale |
 | Lab | Experiments and betas. Calls are a beta here. |
 
 ## Screenshots
 
-| Settings | More settings | Daily limit | Lab | About |
+| Settings | Feed switches | Daily limit | Lab | About |
 |---|---|---|---|---|
 | <img src="screenshots/settings.png" width="170"> | <img src="screenshots/settings-2.png" width="170"> | <img src="screenshots/daily-limit.png" width="170"> | <img src="screenshots/lab.png" width="170"> | <img src="screenshots/about.png" width="170"> |
 
@@ -46,7 +47,7 @@ These show Unhooked's own screens. Pictures of Instagram itself are left out on 
 
 | Command | What it checks |
 |---|---|
-| `node tests/guard-test.js` | The page script against the rules, 61 cases, no simulator needed |
+| `node tests/guard-test.js` | The page script against the rules, 84 cases, no simulator needed |
 | `sh tests/ui/run.sh` | Real taps, pulls and swipes in the simulator "iPhone 17". Most tests use small stand-in pages (`tests/ui/pages`). A few open the real site and need a simulator that is logged in. |
 | `tests/probes/` | Debug scripts that read the shape of Instagram's pages in the simulator. Used when Instagram changes something. |
 

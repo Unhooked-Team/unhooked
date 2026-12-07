@@ -22,12 +22,21 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     /// nil means the script is not running (Bare mode), and then the pull is always allowed.
     private var pagePullAllowed: Bool?
     private var fingerPull = false
+    /// The keyboard was up when the latest touch began.
+    private var keyboardAtTouch = false
+    /// What the page said about the bar while the picture of a swipe back still lay over it.
+    private var barAfterCover: Bool?
 
     init(model: WebModel) {
         self.model = model
         self.swipeBack = SwipeBackController(model: model)
         super.init()
         model.swipeBack = swipeBack
+        swipeBack.onUncover = { [weak self] in
+            guard let self, let show = self.barAfterCover else { return }
+            self.barAfterCover = nil
+            if self.model.barVisible != show { self.model.barVisible = show }
+        }
         model.readout = readout
     }
 
@@ -131,6 +140,9 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         guard message.frameInfo.isMainFrame,
               let body = message.body as? [String: Any],
               let type = body["type"] as? String else { return }
+        // Bare mode has no page script. A page that is still on its way out may send a last word
+        // (such as "show the bar"), which would hide the floating gear. It is not listened to.
+        if store.bareMode { return }
         switch type {
         case "openSettings":
             model.showSettings = true
@@ -145,18 +157,23 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         case "pullState":
             // Sent at the start of every touch.
             pagePullAllowed = body["allowed"] as? Bool ?? true
+            // With the keyboard up, a drag down puts the keyboard away. It is not a pull to reload.
+            keyboardAtTouch = model.keyboardUp
+            if keyboardAtTouch { pagePullAllowed = false }
             fingerPull = false
             #if DEBUG
             DebugLog.write("touch, pull allowed=\(pagePullAllowed == true)")
             #endif
         case "pull":
             // A page that cannot slide (the messages list): the script measures the finger instead.
+            guard !keyboardAtTouch else { break }
             #if DEBUG
             if !fingerPull { DebugLog.write("finger pull begins") }
             #endif
             fingerPull = true
             model.pull.set(CGFloat(body["distance"] as? Double ?? 0) / WebCoordinator.pullFinger, live: true)
         case "pullEnd":
+            guard !keyboardAtTouch else { break }
             fingerPull = false
             #if DEBUG
             DebugLog.write("finger pull end distance=\(Int(body["distance"] as? Double ?? 0))")
@@ -178,6 +195,10 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
                 DebugLog.write("haptic \(kind.rawValue)")
                 #endif
             }
+        case "reply":
+            #if DEBUG
+            DebugLog.write("reply started by a swipe")
+            #endif
         case "callTap":
             guard model.chatThread != nil else { break }
             let peer = body["peer"] as? [String: Any] ?? [:]
@@ -189,8 +210,17 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             let thread = body["thread"] as? String ?? ""
             model.chatThread = thread.isEmpty ? nil : thread
         case "bar":
-            let show = body["show"] as? Bool ?? false
+            var show = body["show"] as? Bool ?? false
+            // After a swipe back the bar is already up, under the picture of the page being returned to.
+            // The page may say "no bar yet" while it is still redrawing. That waits until the picture
+            // comes off (see barAfterCover), so the bar does not go down and up again under the picture.
+            if swipeBack.covering, swipeBack.raisedBar {
+                barAfterCover = show
+                show = true
+            }
             if model.barVisible != show { model.barVisible = show }
+            let over = show && (body["over"] as? Bool ?? false)
+            if model.barOverPage != over { model.barOverPage = over }
             if show, !model.barInstalled {
                 model.barInstalled = true
                 // The bar only shows when logged in: now is the time to start listening for calls.
@@ -207,7 +237,7 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             if model.bar.unread != unread { model.bar.unread = unread }
             model.bar.pageShows(BarState.Tab(rawValue: body["tab"] as? String ?? ""))
             #if DEBUG
-            DebugLog.write("bar show=\(show) tab=\(body["tab"] as? String ?? "") path=\(model.webView?.url?.path ?? "")")
+            DebugLog.write("bar show=\(show)\(over ? " over the page" : "") tab=\(body["tab"] as? String ?? "") path=\(model.webView?.url?.path ?? "")")
             #endif
         case "debug":
             // Only sent while the scroll readout is switched on.
