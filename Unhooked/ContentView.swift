@@ -220,16 +220,27 @@ struct PopupWindow: View {
         let waiting = settingUp && !page.canEnd
         // A call without pictures shows Unhooked's own screen all the way through: Instagram's page
         // for it is made for a computer and looks like a web page.
-        let own = waiting || (page.canEnd && page.videos == 0 && !page.videoLayout)
+        let own = waiting || (page.canEnd && page.videos == 0 && !page.videoLayout && !page.cameraSettings)
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             PopupWebView(webView: webView)
-                .ignoresSafeArea(.container, edges: page.videoLayout ? [] : .bottom)
+                .ignoresSafeArea(.container, edges: page.videoLayout || page.cameraSettings ? [] : .bottom)
                 .clipShape(RoundedRectangle(cornerRadius: page.videoLayout ? 26 : 0))
                 .padding(.horizontal, page.videoLayout ? 16 : 0)
-                .padding(.top, page.videoLayout ? 58 : 0)
-                .padding(.bottom, page.videoLayout ? 94 : 0)
+                .padding(.top, page.videoLayout || page.cameraSettings ? 58 : 0)
+                .padding(.bottom, page.videoLayout || page.cameraSettings ? 94 : 0)
                 .accessibilityHidden(own)
+            if page.videoLayout && !page.remoteVideo {
+                VStack(spacing: 10) {
+                    Image(systemName: "video.slash")
+                        .font(.system(size: 30, weight: .light))
+                    Text("No remote video")
+                        .font(.subheadline)
+                }
+                .foregroundStyle(.white.opacity(0.7))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+            }
             if own {
                 CallScreen(peer: model.callPeer, page: page, press: { model.calls.press($0) }, end: hangUp)
             } else if page.canEnd {
@@ -269,16 +280,49 @@ struct PopupWindow: View {
                 }
                 .accessibilityLabel("Hide call")
                 if page.videoLayout {
-                    Text(model.callPeer.name.isEmpty ? "Video call" : model.callPeer.name)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.callPeer.name.isEmpty ? "Video call" : model.callPeer.name)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .accessibilityIdentifier("call-video-header")
+                        if !page.status.isEmpty {
+                            Text(page.status)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.65))
+                        }
+                    }
+                    .lineLimit(1)
+                } else if page.cameraSettings {
+                    Text("Camera settings")
                         .font(.headline)
-                        .lineLimit(1)
                         .foregroundStyle(.white)
-                        .accessibilityIdentifier("call-video-header")
                 }
                 Spacer()
+                if page.cameraSettings {
+                    Button("Done") { model.calls.press("closeCameraSettings") }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 40)
+                        .background(.white.opacity(0.12), in: Capsule())
+                } else if page.canEnd && (page.videoLayout || page.videos > 0) {
+                    if page.remoteVideo {
+                        tool(page.fitVideo ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left",
+                             label: page.fitVideo ? "Fill video" : "Fit video", command: "fit")
+                    }
+                    if page.canFlipCamera {
+                        tool("arrow.triangle.2.circlepath.camera", label: "Switch camera", command: "flip")
+                    } else if page.canOpenCameraSettings {
+                        tool("gearshape", label: "Camera settings", command: "cameraSettings")
+                    }
+                }
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
+            CallPreviewDragTarget(active: page.selfPreview, calls: model.calls)
+                .padding(.horizontal, 16)
+                .padding(.top, 58)
+                .padding(.bottom, 94)
         }
         .task {
             // If the call has not come up after a while, stop covering Instagram's page.
@@ -287,9 +331,77 @@ struct PopupWindow: View {
         }
     }
 
+    private func tool(_ icon: String, label: String, command: String) -> some View {
+        Button { model.calls.press(command) } label: {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(.white.opacity(0.12), in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+
     private func hangUp() {
         model.calls.press("end")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { close() }
+    }
+}
+
+/// A native hit target for the small WebKit video. The player itself stays in the call page.
+private struct CallPreviewDragTarget: View {
+    let active: Bool
+    let calls: CallDesk
+    @State private var left = false
+    @State private var top = false
+    @State private var translation = CGSize.zero
+
+    var body: some View {
+        if active {
+            GeometryReader { stage in
+                let center = previewCenter(in: stage.size, translation: translation)
+                Rectangle()
+                    .fill(.clear)
+                    .frame(width: 94, height: 132)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(coordinateSpace: .global)
+                        .onChanged { drag in
+                            translation = drag.translation
+                            let point = previewCenter(in: stage.size, translation: drag.translation)
+                            calls.movePreview(x: point.x - 47, y: point.y - 66)
+                        }
+                        .onEnded { drag in
+                            let point = previewCenter(in: stage.size, translation: drag.translation)
+                            left = point.x < stage.size.width / 2
+                            top = point.y < stage.size.height / 2
+                            snap()
+                        })
+                    .onTapGesture(perform: nextCorner)
+                    .accessibilityElement()
+                    .accessibilityLabel("Move self preview")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default) { nextCorner() }
+                    .position(center)
+            }
+        }
+    }
+
+    private func previewCenter(in size: CGSize, translation: CGSize) -> CGPoint {
+        let x = left ? 59 : size.width - 59
+        let y = top ? 78 : size.height - 78
+        return CGPoint(x: max(59, min(size.width - 59, x + translation.width)),
+                       y: max(78, min(size.height - 78, y + translation.height)))
+    }
+
+    private func nextCorner() {
+        if left { top.toggle() }
+        left.toggle()
+        snap()
+    }
+
+    private func snap() {
+        translation = .zero
+        calls.movePreview(x: left ? 0 : 1, y: top ? 0 : 1, snap: true)
     }
 }
 

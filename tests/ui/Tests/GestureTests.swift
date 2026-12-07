@@ -727,22 +727,61 @@ final class GestureTests: XCTestCase {
         let header = app.staticTexts["call-video-header"]
         guard header.waitForExistence(timeout: 16) else { XCTFail("Video layout did not open"); return }
         shot("video-call-in-app-1-connected")
+        app.buttons["Fit video"].tap()
+        XCTAssertTrue(app.buttons["Fill video"].waitForExistence(timeout: 5))
+        shot("video-call-in-app-2-fit")
+        app.buttons["Fill video"].tap()
+        XCTAssertTrue(app.buttons["Fit video"].waitForExistence(timeout: 5))
+        let preview = app.buttons["Move self preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let beforeDrag = preview.frame
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.1, thenDragTo: point(0.22, 0.24), withVelocity: 350, thenHoldForDuration: 0.2
+        )
+        XCTAssertLessThan(preview.frame.midX, beforeDrag.midX)
+        XCTAssertLessThan(preview.frame.midY, beforeDrag.midY)
+        shot("video-call-in-app-3-preview-moved")
+        app.buttons["Switch camera"].tap()
+        XCTAssertTrue(app.staticTexts["No remote video"].waitForExistence(timeout: 4))
+        XCTAssertTrue(header.exists)
+        shot("video-call-in-app-4-remote-away")
+        XCTAssertTrue(app.buttons["Fit video"].waitForExistence(timeout: 8))
+        shot("video-call-in-app-5-remote-back")
         app.buttons["Camera off"].tap()
         app.buttons["Mute"].tap()
         XCTAssertTrue(app.buttons["Camera on"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: 5))
         XCTAssertTrue(header.exists)
-        shot("video-call-in-app-2-camera-off")
+        shot("video-call-in-app-6-camera-off")
         app.buttons["Hide call"].tap()
         XCTAssertTrue(app.buttons["Back to call"].waitForExistence(timeout: 5))
-        shot("video-call-in-app-3-hidden")
+        shot("video-call-in-app-7-hidden")
         app.buttons["Back to call"].tap()
         XCTAssertTrue(header.waitForExistence(timeout: 5))
         app.buttons["Camera on"].tap()
         XCTAssertTrue(app.buttons["Camera off"].waitForExistence(timeout: 5))
-        shot("video-call-in-app-4-returned")
+        shot("video-call-in-app-8-returned")
         app.buttons["End"].tap()
         XCTAssertTrue(header.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(call.waitForExistence(timeout: 5))
+    }
+
+    func testVideoCameraSettings() {
+        launch("video-camera-settings", page: "chat.html", path: "/direct/t/456/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES"], wait: 0)
+        let call = app.webViews.buttons["Call"].firstMatch
+        guard call.waitForExistence(timeout: 12) else { XCTFail("Local call button missing"); return }
+        call.tap()
+        app.buttons["Video call"].firstMatch.tap()
+        let settings = app.buttons["Camera settings"]
+        guard settings.waitForExistence(timeout: 16) else { XCTFail("Camera settings missing"); return }
+        XCTAssertFalse(app.buttons["Switch camera"].exists)
+        settings.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Call settings"].firstMatch.waitForExistence(timeout: 8))
+        shot("video-camera-settings-1-picker")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        shot("video-camera-settings-2-returned")
+        app.buttons["End"].tap()
         XCTAssertTrue(call.waitForExistence(timeout: 5))
     }
 

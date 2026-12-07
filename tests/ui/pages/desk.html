@@ -33,11 +33,12 @@
     var doc = w.document, stage = doc.getElementById('live');
     function player(base, accent) {
       var canvas = doc.createElement('canvas'), video = doc.createElement('video');
-      canvas.width = 480; canvas.height = 640;
+      canvas.width = 480; canvas.height = 480;
       var paint = canvas.getContext('2d'), offset = 0;
       w.setInterval(function () {
-        paint.fillStyle = base; paint.fillRect(0, 0, 480, 640);
-        paint.fillStyle = accent; paint.fillRect(80 + offset++ % 80, 175, 240, 280);
+        paint.fillStyle = base; paint.fillRect(0, 0, 480, 480);
+        paint.fillStyle = accent; paint.fillRect(130 + offset++ % 30, 95, 155, 260);
+        paint.fillStyle = '#fff'; paint.fillRect(145, 130, 45, 70);
       }, 80);
       video.muted = true;
       video.playsInline = true;
@@ -50,6 +51,7 @@
     var preview = doc.createElement('button');
     preview.setAttribute('aria-label', 'Your video, microphone on');
     preview.appendChild(own);
+    preview.insertAdjacentHTML('beforeend', '<span aria-hidden="true">❯</span>');
     own.style.width = '34px'; own.style.height = '60px';
     var camera = doc.createElement('button');
     camera.setAttribute('aria-label', 'Turn off camera');
@@ -59,6 +61,30 @@
       camera.setAttribute('aria-label', preview.hidden ? 'Turn on camera' : 'Turn off camera');
     };
     stage.append(camera, remote, preview);
+    if (new URL(document.baseURI).pathname.split('/').includes('456')) {
+      var gear = doc.createElement('div');
+      gear.setAttribute('role', 'button');
+      gear.innerHTML = '<svg aria-label="Settings" width="24" height="24"></svg>';
+      var settings = doc.createElement('div');
+      settings.setAttribute('role', 'dialog');
+      settings.hidden = true;
+      settings.innerHTML = '<h2>Call settings</h2><label>Camera <select><option>Front camera</option><option>Back camera</option></select></label> ' +
+        '<button aria-label="Close settings">Close</button>';
+      gear.onclick = function () { settings.hidden = false; };
+      settings.querySelector('button').onclick = function () { settings.hidden = true; };
+      stage.prepend(gear, settings);
+    } else {
+      var flip = doc.createElement('button');
+      flip.setAttribute('aria-label', 'Use rear camera');
+      flip.textContent = 'Switch camera';
+      flip.onclick = function () {
+        var front = this.getAttribute('aria-label') === 'Use rear camera';
+        this.setAttribute('aria-label', front ? 'Use front camera' : 'Use rear camera');
+        remote.style.display = 'none';
+        w.setTimeout(function () { remote.style.display = 'block'; }, 5500);
+      };
+      stage.append(flip);
+    }
     remote.play().catch(function () {});
     own.play().catch(function () {});
   }
