@@ -55,12 +55,13 @@ final class GestureTests: XCTestCase {
 
     /// Finger down at `from`, drag to `to`, keep it there for `hold` seconds, lift.
     /// With `picture`, a screenshot is taken while the finger is still down.
-    private func drag(from: (CGFloat, CGFloat), to: (CGFloat, CGFloat), hold: TimeInterval = 0.1, picture: String? = nil) {
+    private func drag(from: (CGFloat, CGFloat), to: (CGFloat, CGFloat), hold: TimeInterval = 0.1,
+                      picture: String? = nil, velocity: XCUIGestureVelocity = 600) {
         if let picture {
             DispatchQueue.global().asyncAfter(deadline: .now() + 1.0) { self.shot(picture) }
         }
         point(from.0, from.1).press(forDuration: 0.05, thenDragTo: point(to.0, to.1),
-                                    withVelocity: 600, thenHoldForDuration: picture == nil ? hold : max(hold, 1.6))
+                                    withVelocity: velocity, thenHoldForDuration: picture == nil ? hold : max(hold, 1.6))
         usleep(600_000)
     }
 
@@ -381,6 +382,34 @@ final class GestureTests: XCTestCase {
     /// The same with the system's swipe (Settings > Lab, "iPhone's own swipe back"). The keyboard goes
     /// down the moment a swipe back begins, as with the app's own swipe.
     func testKeyboardSystem() { keyboardRun("kbs", log: "keyboard-system", system: true) }
+
+    func testKeyboardSwipeDown() {
+        launch("keyboard-swipe-down", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"])
+        point(0.5, 0.30).tap()
+        sleep(1)
+        let keyboard = app.keyboards.firstMatch
+
+        func focus() {
+            point(0.4, 0.925).tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            usleep(500_000)
+        }
+
+        focus()
+        shot("keyboard-swipe-down-1-before-scroll")
+        drag(from: (0.50, 0.43), to: (0.50, 0.49), picture: "keyboard-swipe-down-2-held-scroll", velocity: 150)
+        XCTAssertTrue(keyboard.exists)
+        shot("keyboard-swipe-down-3-after-scroll")
+
+        drag(from: (0.50, 0.50), to: (0.50, 0.61), hold: 0, velocity: 1_000)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        shot("keyboard-swipe-down-4-fast-close")
+
+        focus()
+        drag(from: (0.50, 0.31), to: (0.50, 0.61), hold: 0, velocity: 150)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        shot("keyboard-swipe-down-5-slow-close")
+    }
 
     private func keyboardRun(_ p: String, log: String, system: Bool) {
         DebugMark.path = "\(out)/\(log).log"

@@ -399,6 +399,7 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   function typing(active) {
     const r = run('/direct/t/123/');
     let blurred = 0;
+    let prevented = 0;
     const strip = { parentElement: null, getBoundingClientRect: () => ({ width: 400, top: 690, bottom: 746 }), contains: t => t === box };
     const message = { tagName: 'DIV' };
     const box = { tagName: 'DIV', isContentEditable: true, style: {}, parentElement: strip, blur() { blurred++; },
@@ -407,8 +408,9 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
     r.ctx.document.activeElement = active ? box : null;
     r.ctx.document.querySelector = () => null;
     const at = (x, y) => ({ target: box, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() {} });
-    const above = (x, y) => ({ target: message, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() {} });
-    return { blurred: () => blurred, start: (x, y) => r.listeners['doc:touchstart'](at(x, y)), move: (x, y) => r.listeners['doc:touchmove'](at(x, y)),
+    const above = (x, y) => ({ target: message, touches: [{ clientX: x, clientY: y }], cancelable: true, preventDefault() { prevented++; } });
+    return { blurred: () => blurred, prevented: () => prevented,
+      start: (x, y) => r.listeners['doc:touchstart'](at(x, y)), move: (x, y) => r.listeners['doc:touchmove'](at(x, y)),
       startAbove: (x, y) => r.listeners['doc:touchstart'](above(x, y)), moveAbove: (x, y) => r.listeners['doc:touchmove'](above(x, y)) };
   }
   let k = typing(true);
@@ -425,6 +427,12 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   check('keyboard: a swipe down over the messages that stops short of the box does not', k.blurred() === 0);
   k.moveAbove(154, 680); k.moveAbove(154, 700);
   check('keyboard: a swipe down from the messages that reaches the box ends the typing, once', k.blurred() === 1);
+  k = typing(true);
+  k.startAbove(150, 600); k.moveAbove(150, 623); k.moveAbove(150, 650);
+  check('keyboard: a short down drag 90 points above the box scrolls as the finger moves', k.prevented() === 0 && k.blurred() === 0);
+  k = typing(true);
+  k.startAbove(150, 645); k.moveAbove(150, 670); k.moveAbove(150, 680);
+  check('keyboard: a down drag 45 points above the box holds the list and closes at the strip', k.prevented() === 2 && k.blurred() === 1);
   k = typing(true);
   k.startAbove(150, 660); k.moveAbove(152, 640); k.moveAbove(150, 600);
   check('keyboard: a swipe up over the messages does not', k.blurred() === 0);

@@ -1104,6 +1104,7 @@ enum GuardScript {
       // anywhere above it and reaches it, ends the typing, which puts the keyboard away. You do not
       // have to hit the box exactly, and you do not have to get down to the keyboard itself.
       var boxDrag = null;
+      var typingDragHoldDistance = 64;
       // The whole strip the box sits in: the box and the buttons beside it. null when nothing is being typed.
       function typingStrip() {
         var el = document.activeElement;
@@ -1123,7 +1124,7 @@ enum GuardScript {
         var top = strip.getBoundingClientRect().top;
         if (onStrip || (typeof top === 'number' && touch.clientY < top)) {
           boxDrag = { x: touch.clientX, y: touch.clientY, onStrip: onStrip, top: top,
-                      near: !onStrip && typeof top === 'number' && touch.clientY >= top - 140,
+                      near: !onStrip && typeof top === 'number' && touch.clientY >= top - typingDragHoldDistance,
                       list: sigList, left: sigList && sigList.isConnected ? leftOf(sigList) : 0 };
         }
       }, { passive: true, capture: true });
@@ -1135,7 +1136,7 @@ enum GuardScript {
       }
       // Closing the keyboard and scrolling the chat are told apart like this:
       //  - a swipe down on the strip closes (nothing scrolls there anyway);
-      //  - a touch that begins close above the strip (140 points) and goes down is on its way to the
+      //  - a touch that begins close above the strip (64 points) and goes down is on its way to the
       //    strip: the list is held still from the first moment, and reaching the strip closes. Should
       //    the finger lift before it gets there, it was a short scroll after all and the list makes it then;
       //  - a touch that begins further up scrolls the list as always. Only if it comes all the way
