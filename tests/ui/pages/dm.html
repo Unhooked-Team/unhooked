@@ -27,6 +27,12 @@ function draw(){
 }
 // Like Instagram: the address changes at once, the new page is drawn a moment later.
 function openChat(){history.pushState(null,'','/direct/t/123/'); say('address is the chat'); setTimeout(draw,300);}
-window.addEventListener('popstate',function(){say('address went back'); setTimeout(draw,200);});
+window.addEventListener('popstate',function(){
+  say('address went back');
+  if(new URLSearchParams(location.search).has('delayed')){
+    document.getElementById('page').replaceChildren();
+    setTimeout(draw,340);
+  }else{ setTimeout(draw,200); }
+});
 var last='';setInterval(function(){var k=Math.round(innerHeight)+'/'+Math.round(visualViewport.height);if(k!==last){last=k;say('page height '+k)}},100);
 </script><div id="page" style="display:contents"></div><script>draw();</script></body></html>

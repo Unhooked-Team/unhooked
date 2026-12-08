@@ -329,6 +329,30 @@ final class GestureTests: XCTestCase {
     func testFixtureSwipeBackApp() { fixtureSwipeBack("fixture-swipe-app", system: false) }
     func testFixtureSwipeBackSystem() { fixtureSwipeBack("fixture-swipe-system", system: true) }
 
+    func testDelayedInboxBack() {
+        let name = "delayed-inbox"
+        launch(name, page: "dm.html", path: "/direct/inbox/?delayed=1", extra: ["-testHistory", "YES"])
+        for trial in 1...10 {
+            guard let message = openFixtureChat() else { return }
+            if trial <= 5 {
+                drag(from: (0, 0.3), to: (0.20, 0.3))
+                XCTAssertTrue(message.exists)
+            }
+            flickBack()
+            if trial == 1 { burst(name, count: 5) }
+            XCTAssertTrue(fixtureInboxRow.waitForExistence(timeout: 5))
+        }
+        shot("\(name)-final")
+        let log = try? String(contentsOfFile: "\(out)/\(name).log", encoding: .utf8)
+        let returns = (log ?? "").components(separatedBy: "page: address went back").dropFirst()
+        XCTAssertEqual(returns.count, 10)
+        for entry in returns {
+            let events = entry.components(separatedBy: "back picture fading")
+            XCTAssertEqual(events.count, 2)
+            XCTAssertTrue(events[0].contains("page: list drawn"), "Revealed the blank inbox")
+        }
+    }
+
     private func fixtureSwipeBack(_ name: String, system: Bool) {
         launch(name, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES"] + (system ? systemSwipe : []))
         guard let message = openFixtureChat() else { return }

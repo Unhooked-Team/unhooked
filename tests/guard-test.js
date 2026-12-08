@@ -8,6 +8,7 @@ function resolve(overrides) {
   overrides = overrides || {};
   const active = { home: file.home, hide: [], pages: [], hideFixedWithText: [], hideArticlesWithText: [], blockPaths: [], dropFeedItems: [], hideGroupsWithHeading: [], feedEndNote: null, dmReels: 'one', settingsButton: file.settingsButton, greyscale: !!overrides.greyscale, debug: !!overrides.debug, ownBar: !!overrides.ownBar, callButton: !!overrides.callButton };
   active.scrollWhileClosingKeyboard = overrides.scrollWhileClosingKeyboard !== false;
+  active.waitForInbox = !!overrides.waitForInbox;
   file.blocks.forEach(b => {
     const on = b.locked ? true : (b.id in overrides ? overrides[b.id] : b.default);
     if (!on) return;
@@ -393,6 +394,32 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   chatDrawn = false;
   look(r);
   check('bar: comes the moment the list is drawn', last(r) === true);
+}
+
+// Back can remove the chat before the first inbox row exists.
+{
+  const inbox = run('/direct/inbox/', { waitForInbox: true });
+  const frames = [];
+  let row = null, top = 40;
+  inbox.ctx.window.requestAnimationFrame = f => frames.push(f);
+  inbox.ctx.document.elementFromPoint = () => row;
+  inbox.ctx.getComputedStyle = () => ({ opacity: '1' });
+  const settled = () => inbox.messages.filter(m => m.type === 'settled').length;
+  inbox.listeners['win:popstate']();
+  frames.shift()();
+  frames.shift()();
+  check('back: no reveal while the inbox is empty', settled() === 0);
+  row = { getAttribute: () => null, getBoundingClientRect: () => ({ top, left: 0, width: 400, height: 60 }) };
+  frames.shift()();
+  top += 20;
+  frames.shift()();
+  check('back: moving rows keep the picture', settled() === 0);
+  frames.shift()();
+  check('back: two matching frames lift the picture once', settled() === 1 && !frames.length);
+  inbox.listeners['win:popstate']();
+  inbox.history.pushState(null, '', '/direct/t/123/');
+  frames.shift()();
+  check('back: a later navigation cancels the queued check', settled() === 1 && !frames.length);
 }
 
 // 18. keyboard: a flick down on the message box ends the typing

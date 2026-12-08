@@ -1591,9 +1591,34 @@ enum GuardScript {
         return gone * 2 >= marks.length;
       }
       var settleRound = 0;
-      function settleSoon(marks) {
+      function settleSoon(marks, goingBack) {
         var round = ++settleRound;
         var started = Date.now();
+        // Removing the chat can leave an empty inbox for several frames.
+        // Only sample visible geometry. Never read a row's text.
+        if (rules.waitForInbox && goingBack && location.pathname === '/direct/inbox/') {
+          var previous = null, bounds = '';
+          function inboxFrame() {
+            if (round !== settleRound || location.pathname !== '/direct/inbox/') return;
+            var anchor = replaced(marks) && samplePage().find(function (el) {
+              var rect = el.getBoundingClientRect();
+              return rect.height > 0 && rect.height < innerHeight / 2 && rect.width > 0 &&
+                el.getAttribute('aria-busy') !== 'true' && Number(getComputedStyle(el).opacity) > 0;
+            });
+            var rect = anchor && anchor.getBoundingClientRect();
+            var key = rect && [rect.left, rect.top, rect.width, rect.height].join(',');
+            if ((anchor && anchor === previous && bounds === key) || Date.now() - started >= 600) {
+              tellApp({ type: 'settled' });
+              tickSoon();
+              return;
+            }
+            previous = anchor;
+            bounds = key;
+            window.requestAnimationFrame(inboxFrame);
+          }
+          window.requestAnimationFrame(inboxFrame);
+          return;
+        }
         (function check() {
           if (round !== settleRound) { return; }
           if (replaced(marks) || Date.now() - started > 600) {
@@ -1659,7 +1684,7 @@ enum GuardScript {
         markPage();
         moved();
         reportBar();
-        settleSoon(marks);
+        settleSoon(marks, true);
       });
 
       // Taps. The gear opens Settings, links to blocked addresses never start.

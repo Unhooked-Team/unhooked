@@ -699,6 +699,9 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
 
     private func uncover() {
         guard let container, isCovering else { return }
+        #if DEBUG
+        DebugLog.write("back picture fading")
+        #endif
         isCovering = false
         raisedBar = false
         shown = nil

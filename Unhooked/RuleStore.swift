@@ -83,6 +83,9 @@ struct ChoiceOption: Codable, Identifiable {
 
 /// The rules after the user's settings are applied. This is what the page script receives.
 struct ActiveRules: Codable {
+    #if DEBUG
+    var waitForInbox = true
+    #endif
     var home: String
     var hide: [String]
     var pages: [PageRule]
