@@ -209,7 +209,7 @@ struct AboutView: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(.pink)
                 }
-                .listRowBackground(Color.pink.opacity(0.07))
+                .listRowBackground(Color.pink.opacity(0.13))
             } footer: {
                 Text("Unhooked is free for everyone and always will be.")
             }

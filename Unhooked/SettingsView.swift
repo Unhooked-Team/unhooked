@@ -231,7 +231,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.pink)
                         }
                     }
-                    .listRowBackground(Color.pink.opacity(0.07))
+                    .listRowBackground(Color.pink.opacity(0.13))
                 }
 
                 Section {
