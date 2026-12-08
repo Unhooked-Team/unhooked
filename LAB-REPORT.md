@@ -1,6 +1,24 @@
 # Unhooked lab report
 
-## Calls first
+## Phone follow-up
+
+**Try the camera button first, then double-tap the self view.** The previous build needed a dedicated switch on the site. The phone trial showed that button was missing.
+
+| Change | Files | Local check | Result | Phone check |
+| --- | --- | --- | --- | --- |
+| Final duration (a8085e8) | `WebModel.swift`, `CallDesk.swift`, `GestureTests.swift` | End after pickup. Have the fixture end while minimised. | Partly | Compare the last timer with the 4-second “Call ended” message. Ringing time should be excluded. No duration without a known start. |
+| Remote mute (6bee9a7) | `CallDesk.swift`, `ContentView.swift`, `desk.html`, `GestureTests.swift` | Toggle the participant label, then mute locally. | Partly | Have the partner mute and unmute on audio and video. Look for their name and red mic above the controls. Your own mute must only change your button. |
+| Camera (6108818) | `CallDesk.swift`, `ContentView.swift`, `desk.html`, `GestureTests.swift` | Direct switch, hidden selector, double-tap and drag. | Partly | Tap Switch camera. Have the partner confirm they see the rear view. Double-tap the tile to return to the front. Check the tile stays put and the microphone keeps working. |
+
+- Keep the remote badge clear of the self view. It depends on a participant mute label or an icon in the remote tile. Silence alone says nothing about mute.
+- Prefer the site's own switch. Otherwise try a front/back camera choice behind the scenes, then a facing request on the current track if no choice is found. No new camera stream or visible settings panel. A site with different controls may show “Camera switch unavailable”.
+- The local camera fixture changes the reported side of a synthetic track. The actual outgoing camera and Instagram's live mute labels still need a phone check.
+
+[Simulator screenshots](screenshots/calls-followup.jpg) · [Full captures](tests/ui/out/run.JY82cj/results/)
+
+On iPhone 17 Simulator, testCallOut and testVideoCallInApp passed. testVideoWithoutSwitch passed after moving the mock camera into the popup so the call script could read its direction. The test confirmed rear, then front, with no tile movement. Local hang-up showed 0:10. Remote hang-up while minimised showed 0:15. Both simulator builds and 95 script checks passed. No live calls.
+
+## Earlier call build
 
 **Try a one-to-one audio call, then turn on video.** Only local stand-ins were used to make calls. No live call, camera, microphone or hardware route was tested.
 
