@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the app for the simulator, installs it, then runs the gesture tests and prints what the app logged.
-# Usage: sh tests/ui/run.sh [test name, e.g. testPullPlainPage]   (no name: all tests)
+# Usage: sh tests/ui/run.sh [test names, e.g. testCallIn testCallOut]   (no name: all tests)
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 cd "$(dirname "$0")/../.." || exit 1
 mkdir -p tests/ui/out
@@ -20,7 +20,9 @@ TEST_RUNNER_UNHOOKED_APP_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifi
 export TEST_RUNNER_UNHOOKED_APP_ID
 xcrun simctl install 'iPhone 17' "$UNHOOKED_APP"
 ONLY=""
-[ -n "$1" ] && ONLY="-only-testing:GestureTests/GestureTests/$1"
+for test in "$@"; do
+  [ -n "$test" ] && ONLY="$ONLY -only-testing:GestureTests/GestureTests/$test"
+done
 xcodebuild test -project tests/ui/GestureTests.xcodeproj -scheme GestureTests -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$DD/ui" $ONLY > "$RUN/test.log" 2>&1
 result=$?
 echo "tests exit $result" >> "$OUT/status.txt"
