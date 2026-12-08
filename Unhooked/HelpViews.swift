@@ -3,6 +3,8 @@ import SwiftUI
 /// Help: login problems, why Instagram opens inside Unhooked, and what Unhooked can and can't see.
 /// Opens from the login page, from Settings and from the intro.
 struct HelpSheet: View {
+    /// Closes Help and opens Settings. Help is the only way into the app's own pages before logging in.
+    var openSettings: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var path: [String] = {
         #if DEBUG
@@ -14,7 +16,7 @@ struct HelpSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            HelpList()
+            HelpList(openSettings: openSettings)
                 .navigationDestination(for: String.self) { page in
                     switch page {
                     case "login": LoginHelpView()
@@ -33,6 +35,9 @@ struct HelpSheet: View {
 }
 
 struct HelpList: View {
+    /// Set when Help is opened from outside Settings (the login page): adds a way into Settings.
+    var openSettings: (() -> Void)? = nil
+
     var body: some View {
         List {
             Section {
@@ -47,6 +52,45 @@ struct HelpList: View {
                 }
             } footer: {
                 Text("Something else? Email \(AppInfo.feedbackEmail).")
+            }
+
+            // Reachable here too, since before logging in there is no bottom bar with the gear.
+            if openSettings != nil {
+                Section {
+                    NavigationLink { AboutView() } label: {
+                        HStack(spacing: 14) {
+                            SettingsIcon(symbol: "info", color: .gray)
+                            Text("About Unhooked")
+                        }
+                    }
+                    if let openSettings {
+                        Button(action: openSettings) {
+                            HStack(spacing: 14) {
+                                SettingsIcon(symbol: "gearshape.fill", color: .gray)
+                                Text("Settings")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } footer: {
+                    Text("After you log in, all of this is under the gear in the middle of the bottom bar.")
+                }
+                Section {
+                    NavigationLink { SupportView() } label: {
+                        HStack(spacing: 14) {
+                            SettingsIcon(symbol: "heart.fill", color: .pink)
+                            Text("Support Unhooked")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.pink)
+                        }
+                    }
+                    .listRowBackground(Color.pink.opacity(0.13))
+                }
             }
         }
         .navigationTitle("Help")

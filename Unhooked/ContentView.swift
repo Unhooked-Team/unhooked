@@ -131,7 +131,10 @@ struct ContentView: View {
             IntroView(model: model)
         }
         .sheet(isPresented: $model.showHelp) {
-            HelpSheet()
+            HelpSheet(openSettings: {
+                model.showHelp = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { model.showSettings = true }
+            })
         }
         // The call's screen lies over everything. Put away (the arrow at its top left), it stays in
         // place unseen, so the call goes on, and a green bar at the top brings it back.
@@ -174,10 +177,10 @@ struct ContentView: View {
                     .accessibilityHidden(model.callHidden)
             }
         }
-        .onAppear { UsageTracker.shared.start() }
+        .onAppear { if !model.onLoginPage { UsageTracker.shared.start() } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                UsageTracker.shared.start()
+                if !model.onLoginPage { UsageTracker.shared.start() }
                 model.checkLimits()
             } else {
                 UsageTracker.shared.stop()

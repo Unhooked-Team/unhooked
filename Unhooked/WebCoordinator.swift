@@ -95,6 +95,7 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
                 guard let self else { return }
                 let login = WebCoordinator.isLoginPage(webView.url)
                 if self.model.onLoginPage != login { self.model.onLoginPage = login }
+                KeyboardStrip.keep = login
             }
         }
         progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in

@@ -18,7 +18,20 @@ final class WebModel: ObservableObject {
     /// The Help sheet: login help, why Instagram opens here, and what Unhooked can and can't see.
     @Published var showHelp = false
     /// True on Instagram's login pages. A "Need help logging in?" bar shows there, and the time line does not.
-    @Published var onLoginPage = false
+    /// Logging in is not scrolling: time is not counted there, and no limit or break reminder shows.
+    @Published var onLoginPage = false {
+        didSet {
+            guard onLoginPage != oldValue else { return }
+            if onLoginPage {
+                UsageTracker.shared.stop()
+                limitReached = false
+                breakNotice = nil
+            } else if UIApplication.shared.applicationState == .active {
+                UsageTracker.shared.start()
+                checkLimits()
+            }
+        }
+    }
     /// True when the gear could not be placed in Instagram's bottom bar, so the app shows its own.
     @Published var needsFloatingGear = false
     /// Goes up every time a setting is changed, so the page can be refreshed afterwards.
@@ -113,6 +126,11 @@ final class WebModel: ObservableObject {
     func checkLimits() {
         let store = RuleStore.shared
         let usage = UsageTracker.shared
+        // Not while logging in.
+        if onLoginPage {
+            limitReached = false
+            return
+        }
         // The limit is for scrolling. It does not interrupt a call, and it does not apply in messages-only mode.
         let applies = store.dailyLimit > 0 && !store.active.messagesOnly && popup == nil && ringing == nil && !showIntro
         if applies {

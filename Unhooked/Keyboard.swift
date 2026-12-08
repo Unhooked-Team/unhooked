@@ -8,6 +8,13 @@ import WebKit
 /// typing, and that view is asked for it each time the keyboard comes up. So that one view is given
 /// a subclass of its own class, made here, whose answer is "none". Nothing else about it changes.
 /// (The same approach as the keyboard plugins of Cordova and Capacitor.)
+///
+/// The strip is also where the iPhone shows Password AutoFill for a web page. So on Instagram's
+/// login pages it is kept (`KeyboardStrip.keep`), and AutoFill works there as in Safari.
+enum KeyboardStrip {
+    static var keep = false
+}
+
 extension WKWebView {
     func removeKeyboardStrip() {
         guard let typingView = scrollView.subviews.first(where: { String(describing: type(of: $0)).hasPrefix("WKContent") }),
@@ -15,9 +22,15 @@ extension WKWebView {
         let name = "\(original)_UnhookedNoStrip"
         var replacement: AnyClass? = NSClassFromString(name)
         if replacement == nil, let made = objc_allocateClassPair(original, name, 0) {
-            if let method = class_getInstanceMethod(NoKeyboardStrip.self, #selector(getter: NoKeyboardStrip.inputAccessoryView)) {
-                class_addMethod(made, #selector(getter: NoKeyboardStrip.inputAccessoryView),
-                                method_getImplementation(method), method_getTypeEncoding(method))
+            let selector = #selector(getter: UIResponder.inputAccessoryView)
+            if let originalIMP = class_getMethodImplementation(original, selector) {
+                typealias Getter = @convention(c) (AnyObject, Selector) -> UIView?
+                let originalGetter = unsafeBitCast(originalIMP, to: Getter.self)
+                // None, except on the login pages: there the web view's own strip, with AutoFill.
+                let getter: @convention(block) (AnyObject) -> UIView? = { view in
+                    KeyboardStrip.keep ? originalGetter(view, selector) : nil
+                }
+                class_addMethod(made, selector, imp_implementationWithBlock(getter), "@@:")
             }
             objc_registerClassPair(made)
             replacement = made
@@ -59,10 +72,6 @@ extension WKWebView {
         }
         visit(scrollView, depth: 0)
     }
-}
-
-private final class NoKeyboardStrip: NSObject {
-    @objc var inputAccessoryView: UIView? { nil }
 }
 
 /// Keeps track of the keyboard: whether it is up, so a swipe out of a chat can take it along, and
