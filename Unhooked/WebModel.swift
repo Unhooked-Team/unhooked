@@ -15,6 +15,10 @@ final class WebModel: ObservableObject {
 
     @Published var showSettings = false
     @Published var showIntro = false
+    /// The Help sheet: login help, why Instagram opens here, and what Unhooked can and can't see.
+    @Published var showHelp = false
+    /// True on Instagram's login pages. A "Need help logging in?" bar shows there, and the time line does not.
+    @Published var onLoginPage = false
     /// True when the gear could not be placed in Instagram's bottom bar, so the app shows its own.
     @Published var needsFloatingGear = false
     /// Goes up every time a setting is changed, so the page can be refreshed afterwards.
@@ -90,6 +94,12 @@ final class WebModel: ObservableObject {
         if defaults.bool(forKey: "skipIntro") { showIntro = false }
         if defaults.bool(forKey: "showIntro") { showIntro = true }
         if defaults.bool(forKey: "openSettings") { showSettings = true }
+        if defaults.bool(forKey: "openHelp") { showHelp = true }
+        // "-resetExtra YES": forget today's extra minutes, so "5 more minutes" can be tried again.
+        if defaults.bool(forKey: "resetExtra") {
+            defaults.removeObject(forKey: "limit.extraDay")
+            defaults.removeObject(forKey: "limit.extraMinutes")
+        }
         #endif
         keyboardWatcher = KeyboardWatcher(model: self)
         // The bottom bar shows your picture from the first moment, as it was last seen.
@@ -124,7 +134,7 @@ final class WebModel: ObservableObject {
             breaksShown = due
             breakRound += 1
             let round = breakRound
-            breakNotice = "\(due * store.breakEvery) minutes in one go. Time for a short break?"
+            breakNotice = "\(MinutesField.text(due * store.breakEvery)) in one go. Time for a short break?"
             Haptics.play(.send)
             DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in
                 if self?.breakRound == round { self?.breakNotice = nil }

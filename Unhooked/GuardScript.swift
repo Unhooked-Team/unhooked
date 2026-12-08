@@ -1569,6 +1569,46 @@ enum GuardScript {
         })();
       }
 
+      // ---------------------------------------------------------------- posts seen
+
+      // Counts each feed post once, when at least half of it (or half the screen) has been in view.
+      // Only the post's short code goes to the app, so a post seen twice counts once. That gives the
+      // "posts seen today" number in the line at the top. Nothing else about the post is kept.
+      (function () {
+        if (typeof IntersectionObserver === 'undefined') { return; }
+        var counted = {};
+        var watched = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+        function codeOf(article) {
+          var link = article.querySelector('a[href*="/p/"], a[href*="/reel/"]');
+          var found = link && /\/(?:p|reel)\/([^\/?#]+)/.exec(link.getAttribute('href') || '');
+          return found ? found[1] : null;
+        }
+        var watcher = new IntersectionObserver(function (entries) {
+          if (location.pathname !== home) { return; }
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) { return; }
+            var enough = entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= window.innerHeight * 0.6;
+            if (!enough) { return; }
+            var code = codeOf(entry.target);
+            if (!code || counted[code]) { return; }
+            counted[code] = true;
+            tellApp({ type: 'postSeen', id: code });
+          });
+        }, { threshold: [0, 0.3, 0.6, 0.9] });
+        // A cheap look for new posts now and then, rather than watching every change Instagram makes.
+        setInterval(function () {
+          if (location.pathname !== home || document.hidden) { return; }
+          var posts = document.querySelectorAll('article');
+          for (var i = 0; i < posts.length; i++) {
+            if (watched) {
+              if (watched.has(posts[i])) { continue; }
+              watched.add(posts[i]);
+            }
+            watcher.observe(posts[i]);
+          }
+        }, 1200);
+      })();
+
       // "depth" counts how many steps forward we are since this page was loaded.
       var depth = 0;
       tellApp({ type: 'route', kind: 'init', depth: 0 });

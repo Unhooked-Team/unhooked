@@ -12,6 +12,9 @@ enum AppInfo {
     /// The privacy policy and support page. The App Store asks for both.
     static let privacyPolicy = "https://github.com/Unhooked-Team/unhooked/blob/main/docs/privacy-and-support.md"
 
+    /// Where to support Unhooked on the web (a donation page). Empty: the button says "Coming soon".
+    static let supportURL = ""
+
     /// The number in the app's App Store address, once it has one. Turns on "Rate Unhooked". Example: "6757661674".
     static let appStoreID = ""
 
@@ -33,6 +36,8 @@ enum AppInfo {
             "Focus: messages only, a daily limit and a break reminder.",
             "Comments can be hidden. A red dot on Messages when something is new.",
             "Calls are in the Lab as a beta.",
+            "Today's time and the posts you've seen, in a line at the top.",
+            "Help for signing in, and a page on what Unhooked can and can't see.",
         ]),
     ]
 }

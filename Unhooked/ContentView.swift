@@ -130,9 +130,13 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $model.showIntro, onDismiss: { model.applyRulesIfEdited() }) {
             IntroView(model: model)
         }
+        .sheet(isPresented: $model.showHelp) {
+            HelpSheet()
+        }
         // The call's screen lies over everything. Put away (the arrow at its top left), it stays in
         // place unseen, so the call goes on, and a green bar at the top brings it back.
         .safeAreaInset(edge: .top, spacing: 0) {
+          VStack(spacing: 0) {
             if model.popup != nil && model.callHidden {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { model.callHidden = false }
@@ -150,6 +154,12 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back to call")
             }
+            // Today's time and posts seen. Not on the login pages, where nothing has been seen yet.
+            if RuleStore.shared.showUsageBar && !model.onLoginPage && model.failure == nil && !RuleStore.shared.bareMode {
+                UsageBar(flashAfter: RuleStore.shared.usageFlashAfter, background: model.topColor ?? model.pageColor) { model.showSettings = true }
+                    .background(Color(uiColor: model.topColor ?? model.pageColor))
+            }
+          }
         }
         .overlay {
             if let popup = model.popup {
@@ -191,6 +201,11 @@ struct ContentView: View {
             }
 
             PullIndicator(state: model.pull)
+
+            if model.onLoginPage && model.failure == nil {
+                LoginHelpBar { model.showHelp = true }
+                    .transition(.opacity)
+            }
 
             if let failure = model.failure {
                 OfflineView(message: failure) {
