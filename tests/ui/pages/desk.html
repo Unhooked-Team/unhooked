@@ -60,9 +60,27 @@
       canvas.width = 480; canvas.height = 480;
       var paint = canvas.getContext('2d'), offset = 0;
       w.setInterval(function () {
-        paint.fillStyle = base; paint.fillRect(0, 0, 480, 480);
-        paint.fillStyle = accent; paint.fillRect(130 + offset++ % 30, 95, 155, 260);
-        paint.fillStyle = '#fff'; paint.fillRect(145, 130, 45, 70);
+        // A moving face with an asymmetric highlight makes crop and mirroring easy to check.
+        var wash = paint.createLinearGradient(0, 0, 380, 480);
+        wash.addColorStop(0, accent); wash.addColorStop(1, base);
+        paint.fillStyle = wash; paint.fillRect(0, 0, 480, 480);
+        function oval(x, y, rx, ry, color) {
+          paint.fillStyle = color; paint.beginPath();
+          paint.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); paint.fill();
+        }
+        paint.save();
+        paint.translate(240 + Math.sin(offset++ / 12) * 10, 230);
+        oval(0, 236, 153, 135, base);
+        oval(0, 85, 32, 45, '#be775c');
+        oval(0, -24, 89, 106, '#241c2a');
+        oval(0, 0, 79, 94, '#efac82');
+        oval(-28, -78, 64, 32, '#241c2a');
+        oval(47, -74, 34, 24, '#241c2a');
+        oval(-51, -87, 18, 5, accent);
+        [-30, 30].forEach(x => oval(x, 0, 5, offset % 48 < 3 ? 1 : 8, '#302333'));
+        paint.strokeStyle = '#863e3f'; paint.lineWidth = 4;
+        paint.beginPath(); paint.arc(0, 26, 22, 0.4, Math.PI - 0.4); paint.stroke();
+        paint.restore();
       }, 80);
       video.muted = true;
       video.playsInline = true;
@@ -85,7 +103,16 @@
       camera.setAttribute('aria-label', preview.hidden ? 'Turn on camera' : 'Turn off camera');
     };
     stage.append(camera, remote, preview);
-    if (new URL(document.baseURI).pathname.split('/').includes('456')) {
+    var thread = new URL(document.baseURI).pathname.split('/')[3];
+    if (thread === '789') {
+      // Two unknown feeds cannot safely be assigned to a single full-screen tile.
+      var other = player('#333', '#eee');
+      stage.append(other);
+      other.play().catch(function () {});
+      other.onclick = function () { other.remove(); };
+      other.setAttribute('aria-label', 'Extra feed');
+      other.setAttribute('role', 'button');
+    } else if (thread === '456') {
       var gear = doc.createElement('div');
       gear.setAttribute('role', 'button');
       gear.innerHTML = '<svg aria-label="Settings" width="24" height="24"></svg>';

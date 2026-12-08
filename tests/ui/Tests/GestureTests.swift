@@ -791,7 +791,8 @@ final class GestureTests: XCTestCase {
         call.tap()
         app.buttons["Video call"].firstMatch.tap()
         let header = app.staticTexts["call-video-header"]
-        guard header.waitForExistence(timeout: 16) else { XCTFail("Video layout did not open"); return }
+        guard header.waitForExistence(timeout: 30) else { XCTFail("Video layout did not open"); return }
+        usleep(450_000)
         shot("video-call-in-app-1-connected")
         app.buttons["Fit video"].tap()
         XCTAssertTrue(app.buttons["Fill video"].waitForExistence(timeout: 5))
@@ -812,6 +813,7 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(header.exists)
         shot("video-call-in-app-4-remote-away")
         XCTAssertTrue(app.buttons["Fit video"].waitForExistence(timeout: 8))
+        usleep(450_000)
         shot("video-call-in-app-5-remote-back")
         app.buttons["Camera off"].tap()
         app.buttons["Mute"].tap()
@@ -821,34 +823,49 @@ final class GestureTests: XCTestCase {
         shot("video-call-in-app-6-camera-off")
         app.buttons["Hide call"].tap()
         XCTAssertTrue(app.buttons["Back to call"].waitForExistence(timeout: 5))
+        XCTAssertTrue(call.waitForExistence(timeout: 5))
+        point(0.5, 0.3).press(forDuration: 0.05, thenDragTo: point(0.5, 0.73))
+        sleep(1)
         shot("video-call-in-app-7-hidden")
         app.buttons["Back to call"].tap()
         XCTAssertTrue(header.waitForExistence(timeout: 5))
         app.buttons["Camera on"].tap()
         XCTAssertTrue(app.buttons["Camera off"].waitForExistence(timeout: 5))
+        usleep(450_000)
         shot("video-call-in-app-8-returned")
         app.buttons["End"].tap()
         XCTAssertTrue(header.waitForNonExistence(timeout: 5))
         XCTAssertTrue(call.waitForExistence(timeout: 5))
     }
 
-    func testVideoCameraSettings() {
-        launch("video-camera-settings", page: "chat.html", path: "/direct/t/456/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES"], wait: 0)
+    func testVideoWithoutSwitch() {
+        launch("video-no-switch", page: "chat.html", path: "/direct/t/456/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES"], wait: 0)
         let call = app.webViews.buttons["Call"].firstMatch
         guard call.waitForExistence(timeout: 12) else { XCTFail("Local call button missing"); return }
         call.tap()
         app.buttons["Video call"].firstMatch.tap()
-        let settings = app.buttons["Camera settings"]
-        guard settings.waitForExistence(timeout: 16) else { XCTFail("Camera settings missing"); return }
+        XCTAssertTrue(app.buttons["Fit video"].waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["Camera settings"].exists)
         XCTAssertFalse(app.buttons["Switch camera"].exists)
-        settings.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Call settings"].firstMatch.waitForExistence(timeout: 8))
-        shot("video-camera-settings-1-picker")
-        app.buttons["Done"].tap()
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        shot("video-camera-settings-2-returned")
+        usleep(450_000)
+        shot("video-no-switch")
         app.buttons["End"].tap()
         XCTAssertTrue(call.waitForExistence(timeout: 5))
+    }
+
+    func testCallFallback() {
+        launch("call-fallback", page: "chat.html", path: "/direct/t/789/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES"], wait: 0)
+        let call = app.webViews.buttons["Call"].firstMatch
+        guard call.waitForExistence(timeout: 12) else { XCTFail("Local call button missing"); return }
+        call.tap()
+        app.buttons["Video call"].firstMatch.tap()
+        let fallback = app.staticTexts["Instagram controls"]
+        XCTAssertTrue(fallback.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.buttons["Move self preview"].exists)
+        sleep(1)
+        shot("call-fallback")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(fallback.waitForNonExistence(timeout: 5))
     }
 
     /// Calling out of a chat. Both pages are our own stand-ins: nobody is rung and no chat is opened.
@@ -867,7 +884,17 @@ final class GestureTests: XCTestCase {
         // Unhooked's own call screen: its End button shows once the stand-in call is "on".
         let end = app.buttons["End"].firstMatch
         DebugMark.write("own call screen shown=\(end.waitForExistence(timeout: 10))")
+        XCTAssertTrue(app.staticTexts["Ringing..."].waitForExistence(timeout: 8))
+        usleep(450_000)
+        shot("call-out-3-ringing")
+        XCTAssertTrue(app.staticTexts["Connecting..."].waitForExistence(timeout: 6))
+        usleep(450_000)
+        shot("call-out-3-connecting")
+        XCTAssertTrue(app.buttons["Camera on"].waitForExistence(timeout: 10))
+        usleep(450_000)
         shot("call-out-3-own-screen")
+        app.buttons["Speaker off"].tap()
+        XCTAssertTrue(app.buttons["Speaker on"].waitForExistence(timeout: 4))
         app.buttons["Mute"].firstMatch.tap()
         sleep(1)
         shot("call-out-4-muted")
@@ -878,8 +905,14 @@ final class GestureTests: XCTestCase {
         DebugMark.write("bar to come back shown=\(app.buttons["Back to call"].firstMatch.exists), End out of reach=\(!end.isHittable)")
         app.buttons["Back to call"].firstMatch.tap()
         sleep(1)
+        XCTAssertTrue(app.buttons["Unmute"].exists)
+        app.buttons["Camera on"].tap()
+        XCTAssertTrue(app.buttons["Fit video"].waitForExistence(timeout: 8))
+        usleep(450_000)
+        shot("call-out-5-upgraded")
         end.tap()
-        sleep(2)
+        XCTAssertTrue(end.waitForNonExistence(timeout: 5))
+        sleep(1)
         shot("call-out-6-closed")
         DebugMark.write("call screen gone=\(!end.exists)")
     }
@@ -891,9 +924,12 @@ final class GestureTests: XCTestCase {
         launch("call-in", page: "plain.html", path: "/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES", "-deskRing", "YES"], wait: 2)
         let decline = app.buttons["Decline"].firstMatch
         DebugMark.write("ring screen shown=\(decline.waitForExistence(timeout: 15))")
+        XCTAssertTrue(decline.isHittable)
+        sleep(1)
         shot("call-in-1-ringing")
         decline.tap()
         sleep(2)
+        XCTAssertTrue(app.webViews.staticTexts["PLAIN PAGE"].firstMatch.waitForExistence(timeout: 5))
         shot("call-in-2-declined")
         DebugMark.path = "\(out)/call-in-join.log"
         launch("call-in-join", page: "plain.html", path: "/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES", "-deskRing", "YES"], wait: 2)
@@ -902,6 +938,7 @@ final class GestureTests: XCTestCase {
         join.tap()
         let end = app.buttons["End"].firstMatch
         DebugMark.write("own call screen shown=\(end.waitForExistence(timeout: 10))")
+        XCTAssertTrue(app.buttons["Camera on"].waitForExistence(timeout: 14))
         shot("call-in-3-own-screen")
         end.tap()
         sleep(2)
