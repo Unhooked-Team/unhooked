@@ -1595,10 +1595,30 @@ enum GuardScript {
             });
           });
         }
+        // Instagram's login boxes sit in no form at all (W's phone, 8 Dec 2026: forms=0), and AutoFill
+        // filled nothing. The boxes are given an empty form of their own to belong to, through the
+        // form attribute, so they stay exactly where Instagram put them. Sending that form does
+        // nothing: Instagram's own Log in button and its Return key handling still do the logging in.
+        function loginForm() {
+          var form = document.getElementById('unhooked-login-form');
+          if (!form) {
+            form = document.createElement('form');
+            form.id = 'unhooked-login-form';
+            form.setAttribute('autocomplete', 'on');
+            form.style.display = 'none';
+            form.addEventListener('submit', function (event) { event.preventDefault(); });
+            (document.body || document.documentElement).appendChild(form);
+          }
+          return form;
+        }
+        function join(box) {
+          if (!box.form) { loginForm(); box.setAttribute('form', 'unhooked-login-form'); }
+        }
         function label() {
           if (!onLogin()) { return; }
           var pass = document.querySelector('input[type="password"]');
           if (!pass) { return; }
+          join(pass);
           var boxes = Array.prototype.slice.call(document.querySelectorAll('input'));
           var summary = location.pathname + ' forms=' + document.querySelectorAll('form').length + ' | ' +
             boxes.filter(function (b) { return b.type !== 'hidden' && b.type !== 'file'; }).map(describe).join(' | ');
@@ -1613,6 +1633,7 @@ enum GuardScript {
               if (!all[i].hasAttribute('data-unhooked-ac')) { all[i].setAttribute('data-unhooked-ac', all[i].getAttribute('autocomplete') || '-'); }
               if (all[i].getAttribute('autocomplete') !== 'username') { all[i].setAttribute('autocomplete', 'username'); }
               watch(all[i], 'username');
+              join(all[i]);
               break;
             }
           }

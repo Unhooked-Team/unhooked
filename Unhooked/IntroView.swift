@@ -13,6 +13,9 @@ struct IntroView: View {
         #endif
     }()
     @State private var showDataSafety = false
+    /// Settings opened from the gear on the last page. It opens over the intro, so closing it comes
+    /// back to the same page.
+    @State private var showSettings = false
     private let lastPage = 5
 
     var body: some View {
@@ -38,6 +41,9 @@ struct IntroView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: page)
         .interactiveDismissDisabled()
+        .sheet(isPresented: $showSettings) {
+            SettingsView(model: model)
+        }
         .sheet(isPresented: $showDataSafety) {
             NavigationStack {
                 DataSafetyView()
@@ -182,10 +188,7 @@ struct IntroView: View {
             Spacer()
             nextButton("Continue to Instagram") { model.finishIntro() }
                 .padding(.bottom, -16)
-            GearPointer {
-                model.finishIntro()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { model.showSettings = true }
-            }
+            GearPointer { showSettings = true }
             .padding(.bottom, 44)
         }
         .padding(.horizontal, 32)
