@@ -124,17 +124,26 @@ struct ContentView: View {
             if scenePhase == .active { model.watchPage() }
             #endif
         }
-        .sheet(isPresented: $model.showSettings, onDismiss: { model.applyRulesIfEdited(); model.checkLimits() }) {
+        .sheet(isPresented: $model.showSettings, onDismiss: {
+            model.applyRulesIfEdited(); model.checkLimits()
+            // Unless Settings is making way for the intro, go back to where it was opened from.
+            if model.afterIntro != .settings { model.returnAfter(&model.afterSettings) }
+        }) {
             SettingsView(model: model)
         }
-        .fullScreenCover(isPresented: $model.showIntro, onDismiss: { model.applyRulesIfEdited() }) {
+        .fullScreenCover(isPresented: $model.showIntro, onDismiss: {
+            model.applyRulesIfEdited()
+            model.returnAfter(&model.afterIntro)
+        }) {
             IntroView(model: model)
         }
         .sheet(isPresented: $model.showHelp) {
             HelpSheet(openSettings: {
+                model.afterSettings = .help
                 model.showHelp = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { model.showSettings = true }
             }, showIntro: {
+                model.afterIntro = .help
                 model.showHelp = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { model.showIntro = true }
             })

@@ -94,8 +94,14 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             Task { @MainActor in
                 guard let self else { return }
                 let login = WebCoordinator.isLoginPage(webView.url)
-                if self.model.onLoginPage != login { self.model.onLoginPage = login }
+                if self.model.onLoginPage != login {
+                    self.model.onLoginPage = login
+                    #if DEBUG
+                    PerfLog.write("LOGIN typing view class \(login ? "original" : "without strip")")
+                    #endif
+                }
                 KeyboardStrip.keep = login
+                webView.useOwnKeyboardClass(!login)
             }
         }
         progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in

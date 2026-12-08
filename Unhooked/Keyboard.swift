@@ -40,6 +40,22 @@ extension WKWebView {
 }
 
 extension WKWebView {
+    /// On Instagram's login pages the typing view gets its own, untouched class back, so the iPhone's
+    /// Password AutoFill meets exactly what it would in Safari. Elsewhere the class without the strip
+    /// is put back in.
+    func useOwnKeyboardClass(_ own: Bool) {
+        guard let typingView = scrollView.subviews.first(where: { String(describing: type(of: $0)).hasPrefix("WKContent") }),
+              let current: AnyClass = object_getClass(typingView) else { return }
+        let swapped = NSStringFromClass(current).hasSuffix("_UnhookedNoStrip")
+        if own, !swapped {
+            removeKeyboardStrip()
+        } else if !own, swapped, let original = class_getSuperclass(current) {
+            object_setClass(typingView, original)
+        }
+    }
+}
+
+extension WKWebView {
     /// The web view stops listening for the keyboard. Left alone, it makes room for the keyboard
     /// inside itself (as if the keyboard lay over it) and slides the whole page up to keep the box
     /// being typed in on screen. Here the web view itself ends where the keyboard begins (see

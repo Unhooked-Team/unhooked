@@ -17,6 +17,25 @@ final class WebModel: ObservableObject {
     @Published var showIntro = false
     /// The Help sheet: login help, why Instagram opens here, and what Unhooked can and can't see.
     @Published var showHelp = false
+
+    /// The one rule for screens opened from other screens: closing one brings back the screen it
+    /// was opened from. Settings opened from Help comes back to Help; the intro shown again from
+    /// Settings or Help comes back there.
+    enum Screen { case settings, help }
+    var afterSettings: Screen?
+    var afterIntro: Screen?
+
+    /// Called when Settings or the intro has closed: opens the screen it came from, if any.
+    func returnAfter(_ closed: inout Screen?) {
+        guard let back = closed else { return }
+        closed = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            switch back {
+            case .settings: self?.showSettings = true
+            case .help: self?.showHelp = true
+            }
+        }
+    }
     /// True on Instagram's login pages. A "Need help logging in?" bar shows there, and the time line does not.
     /// Logging in is not scrolling: time is not counted there, and no limit or break reminder shows.
     @Published var onLoginPage = false {

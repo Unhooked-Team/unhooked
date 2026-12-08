@@ -236,6 +236,9 @@ struct SettingsView: View {
 
                 Section {
                     Button("Show the intro again") {
+                        // When the intro ends, Settings comes back (and from there, Help if
+                        // Settings was opened from Help).
+                        model.afterIntro = .settings
                         dismiss()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                             model.showIntro = true
