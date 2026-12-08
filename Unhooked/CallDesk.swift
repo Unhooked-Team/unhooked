@@ -14,8 +14,7 @@ struct CallPeer: Equatable {
     var picture: URL?
 }
 
-/// Unhooked's own row of call buttons. It lies over Instagram's call page, whose own row (small and
-/// made for a mouse) is see-through underneath, and presses Instagram's buttons.
+/// Keep all four positions stable while the call page discovers controls and devices.
 struct CallBar: View {
     let page: CallPage
     let press: (String) -> Void
@@ -23,44 +22,40 @@ struct CallBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if page.hasVideo {
-                item(icon: page.video == true ? "video.fill" : "video.slash.fill", lit: page.video != true,
-                     label: page.video == true ? "Camera off" : "Camera on") { press("video") }
-            }
-            if page.hasMic {
-                item(icon: page.mic == false ? "mic.slash.fill" : "mic.fill", lit: page.mic == false,
-                     label: page.mic == false ? "Unmute" : "Mute") { press("mic") }
-            }
-            if page.hasSpeaker {
-                item(icon: page.speaker ? "speaker.wave.2.fill" : "speaker.fill", lit: page.speaker,
-                     label: page.speaker ? "Speaker off" : "Speaker on") { press("speaker") }
-            }
-            Button(action: end) {
-                Image(systemName: "phone.down.fill")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
-                    .background(Color.red, in: Circle())
-                    .frame(maxWidth: .infinity)
-            }
-            .accessibilityLabel("End")
+            item(page.video == true ? "video.fill" : "video.slash.fill",
+                 page.video == true ? "Camera off" : "Camera on", lit: page.video == false,
+                 enabled: page.hasVideo) { press("video") }
+            item(page.mic == false ? "mic.slash.fill" : "mic.fill",
+                 page.mic == false ? "Unmute" : "Mute", lit: page.mic == false,
+                 enabled: page.hasMic) { press("mic") }
+            item(page.speaker && page.hasSpeaker ? "speaker.wave.2.fill" : "speaker.fill",
+                 page.speaker ? "Speaker off" : "Speaker on", lit: page.speaker && page.hasSpeaker,
+                 enabled: page.hasSpeaker) { press("speaker") }
+            item("phone.down.fill", "End", destructive: true, action: end)
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 10)
-        .background(Color(white: 0.16), in: Capsule())
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.13)))
+        .environment(\.colorScheme, .dark)
+        .frame(maxWidth: 378)
     }
 
-    /// `lit`: switched off or muted, shown as a white disc.
-    private func item(icon: String, lit: Bool, label: String, action: @escaping () -> Void) -> some View {
+    private func item(_ icon: String, _ label: String, lit: Bool = false, enabled: Bool = true,
+                      destructive: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 22, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(lit ? Color.black : Color.white)
-                .frame(width: 52, height: 52)
-                .background(lit ? Color.white : Color.white.opacity(0.14), in: Circle())
+                .frame(width: 56, height: 56)
+                .background(destructive ? Color.red : (lit ? .white : .white.opacity(0.16)), in: Circle())
                 .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
         }
-        .accessibilityLabel(label)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel(enabled ? label : "Unavailable: " + label)
     }
 }
 
@@ -87,8 +82,6 @@ struct CallPage: Equatable {
     var selfPreview = false
     var fitVideo = false
     var canFlipCamera = false
-    var canOpenCameraSettings = false
-    var cameraSettings = false
     /// A short line from Instagram's page, such as "Calling..." or the call time. Empty when none was found.
     var status = ""
     var connectedAt: Date?
@@ -314,7 +307,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
         model?.popup?.evaluateJavaScript("window.__unhookedCall ? window.__unhookedCall('\(what)') : false")
     }
 
-    func movePreview(x: CGFloat, y: CGFloat, snap: Bool = false) {
+    func movePreview(x: CGFloat, y: CGFloat, snap: Bool) {
         model?.popup?.evaluateJavaScript("window.__unhookedMovePreview?.(\(x), \(y), \(snap))")
     }
 
@@ -337,8 +330,6 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.selfPreview = body["selfPreview"] as? Bool ?? false
             page.fitVideo = body["fitVideo"] as? Bool ?? false
             page.canFlipCamera = body["canFlipCamera"] as? Bool ?? false
-            page.canOpenCameraSettings = body["canOpenCameraSettings"] as? Bool ?? false
-            page.cameraSettings = body["cameraSettings"] as? Bool ?? false
             page.status = body["status"] as? String ?? ""
             page.updateClock(previous: model?.callPage.connectedAt, receivingAudio: body["receivingAudio"] as? Bool == true)
             if model?.callPage != page { model?.callPage = page }
@@ -675,71 +666,6 @@ extension CallDesk {
         return '';
       }
 
-      var cameraSettings = false;
-      var cameraPanel, cameraStyle, cameraViewport, cameraViewportContent;
-      function settingsButton() {
-        var glyph = document.querySelector('[aria-label="Settings"]');
-        var button = glyph && glyph.closest('button, [role="button"]');
-        return button && !button.matches(':disabled, [aria-disabled="true"]') ? button : null;
-      }
-
-      function layOutCameraSettings() {
-        var root = document.documentElement;
-        var panel = cameraSettings && Array.from(document.querySelectorAll('[role="dialog"], dialog[open]')).find(function (node) {
-          var box = node.getBoundingClientRect();
-          return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility === 'visible';
-        });
-        if (panel === cameraPanel || (!panel && !cameraPanel)) return;
-        if (cameraPanel) cameraPanel.removeAttribute('data-unhooked-camera-dialog');
-        cameraPanel = panel;
-        root.toggleAttribute('data-unhooked-camera-panel', !!panel);
-        if (!panel) {
-          if (cameraViewport) cameraViewport.content = cameraViewportContent;
-          cameraViewport = null;
-          return;
-        }
-        if (!cameraStyle) {
-          cameraStyle = document.createElement('style');
-          cameraStyle.textContent = `
-            html[data-unhooked-camera-panel] body * { visibility: hidden !important; }
-            html[data-unhooked-camera-panel] [data-unhooked-camera-dialog],
-            html[data-unhooked-camera-panel] [data-unhooked-camera-dialog] * { visibility: visible !important; }
-            html[data-unhooked-camera-panel] [data-unhooked-camera-dialog] {
-              position: fixed !important; inset: 12px 12px auto !important; width: auto !important;
-              max-height: calc(100dvh - 24px) !important; margin: 0 !important; box-sizing: border-box !important;
-              transform: none !important; overflow: auto !important; z-index: 20 !important;
-              padding: 18px !important; border-radius: 20px !important;
-              background: #202024 !important; color: white !important; color-scheme: dark;
-              font: 16px -apple-system, sans-serif !important;
-            }
-            html[data-unhooked-camera-panel] [data-unhooked-camera-dialog] select { min-height: 36px; font-size: 16px; }`;
-          document.head.appendChild(cameraStyle);
-        }
-        if (!cameraViewport) {
-          cameraViewport = document.querySelector('meta[name="viewport"]');
-          if (cameraViewport) {
-            cameraViewportContent = cameraViewport.content;
-            cameraViewport.content = 'width=device-width, initial-scale=1, user-scalable=no';
-          }
-        }
-        panel.setAttribute('data-unhooked-camera-dialog', '');
-      }
-
-      function tidy() {
-        // "Enter Full Screen" does nothing useful on a phone, and Unhooked's close button sits there.
-        var full = document.querySelector('[aria-label="Enter Full Screen"]');
-        if (full && full.style.display !== 'none') full.style.display = 'none';
-        var gear = settingsButton();
-        if (gear && gear.style.visibility !== (cameraSettings ? '' : 'hidden')) {
-          gear.style.visibility = cameraSettings ? '' : 'hidden';
-        }
-        // No pinching the page smaller or bigger: this is a call screen, not a page to zoom.
-        var port = document.querySelector('meta[name="viewport"]');
-        if (port && !/user-scalable/.test(port.getAttribute('content') || '')) {
-          port.setAttribute('content', (port.getAttribute('content') || 'width=device-width') + ', user-scalable=no');
-        }
-      }
-
       var videoStyle, videoViewport, savedViewport;
       var videoTiles = [], videoParents = [];
       var seenVideoLayout = false, lastRemote, fitVideo = false;
@@ -761,7 +687,7 @@ extension CallDesk {
         var knownRemote = remote.length === 1 && (own.length === 1 || (own.length === 0 && (cameraOn === false || remote[0] === lastRemote)));
         if (knownRemote) lastRemote = remote[0];
         var waitingForRemote = remote.length === 0 && (own.length === 1 || (own.length === 0 && seenVideoLayout));
-        var active = connected && !cameraSettings && (knownRemote || waitingForRemote);
+        var active = connected && (knownRemote || waitingForRemote);
         var tiles = active ? (knownRemote ? remote.concat(own) : own) : [];
         var root = document.documentElement;
         if (active && own.length === 1) mirrorPreview(own[0]);
@@ -783,9 +709,10 @@ extension CallDesk {
           videoStyle = document.createElement('style');
           videoStyle.textContent = `
             html[data-unhooked-video-layout], html[data-unhooked-video-layout] body {
-              background: #101013 !important; overflow: hidden !important;
+              background: transparent !important; overflow: hidden !important;
             }
-            html[data-unhooked-video-layout] body * { visibility: hidden !important; }
+            html[data-unhooked-video-layout] body, html[data-unhooked-video-layout] body * { visibility: hidden !important; }
+            html[data-unhooked-video-layout] body *:not(video) { pointer-events: none !important; }
             html[data-unhooked-video-layout] [data-unhooked-video-parent] {
               transform: none !important; filter: none !important; perspective: none !important;
               contain: none !important; will-change: auto !important; clip-path: none !important;
@@ -805,7 +732,8 @@ extension CallDesk {
               object-fit: contain !important;
             }
             html[data-unhooked-video-layout] video[data-unhooked-video-tile="self"] {
-              inset: var(--unhooked-preview-y, calc(100dvh - 144px)) auto auto var(--unhooked-preview-x, calc(100vw - 106px)) !important;
+              inset: var(--unhooked-preview-y, calc(100dvh - 270px)) auto auto var(--unhooked-preview-x, calc(100vw - 106px)) !important;
+              transition: var(--unhooked-preview-motion, none) !important;
               width: 94px !important; height: 132px !important;
               object-fit: cover !important; z-index: 2 !important; border-radius: 16px !important;
               border: 1px solid #ffffff44 !important; box-sizing: border-box !important;
@@ -824,7 +752,7 @@ extension CallDesk {
             document.head.appendChild(videoViewport);
           }
           savedViewport = videoViewport.content || 'width=device-width, user-scalable=no';
-          videoViewport.content = 'width=device-width, initial-scale=1, user-scalable=no';
+          videoViewport.content = 'width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover';
           root.setAttribute('data-unhooked-video-layout', '');
         }
         tiles.forEach(function (v) {
@@ -841,32 +769,29 @@ extension CallDesk {
 
       window.__unhookedMovePreview = function (x, y, snap) {
         var style = document.documentElement.style;
-        style.setProperty('--unhooked-preview-x', snap ? (x === 0 ? '12px' : 'calc(100vw - 106px)') : x + 'px');
-        style.setProperty('--unhooked-preview-y', snap ? (y === 0 ? '12px' : 'calc(100dvh - 144px)') : y + 'px');
+        style.setProperty('--unhooked-preview-motion', snap ? 'left 220ms ease-out, top 220ms ease-out' : 'none');
+        style.setProperty('--unhooked-preview-x', x + 'px');
+        style.setProperty('--unhooked-preview-y', y + 'px');
       };
 
       var found = {};
       var last = '', lastDump = '';
       function read() {
-        try { tidy(); } catch (e) {}
         var list = buttons();
         found = {};
         for (var i = 0; i < list.length; i++) {
           var k = kind(list[i]);
           if (k && !found[k]) found[k] = list[i];
         }
-        var videos = 0;
         var players = [];
         var all = document.querySelectorAll('video');
         for (var j = 0; j < all.length; j++) {
           var r = all[j].getBoundingClientRect();
-          if (all[j].videoWidth > 0 && r.width > 60 && r.height > 60) videos++;
           if (all[j].videoWidth > 0 && r.width > 10 && r.height > 10) players.push(all[j]);
         }
         var texts = shortTexts(60);
         var cameraOn = found.video ? isOn(found.video) : null;
         var videoLayout = layOutVideo(players, !!found.end, cameraOn);
-        layOutCameraSettings();
         if (found.end) findOuts();
         sendOut();
         var state = { type: 'callState', canStart: !!found.start && !found.end, canEnd: !!found.end,
@@ -877,13 +802,10 @@ extension CallDesk {
                       hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
                       hasVideo: !!found.video, video: cameraOn,
                       hasSpeaker: !!outs, speaker: outWant !== 'receiver',
-                      videos: videos, videoLayout: videoLayout, fitVideo: fitVideo,
+                      videos: players.length, videoLayout: videoLayout, fitVideo: fitVideo,
                       remoteVideo: videoLayout && videoTiles.indexOf(lastRemote) >= 0,
                       selfPreview: videoLayout && videoTiles.some(function (v) { return v !== lastRemote; }),
-                      canFlipCamera: !!found.flip, canOpenCameraSettings: !!settingsButton(),
-                      cameraSettings: cameraSettings, status: statusLine(texts) };
-        // The call is on: Unhooked shows its own row of buttons at the bottom, which press these.
-        // Instagram's own row is made see-through (not removed: it still has to be found and pressed).
+                      canFlipCamera: !!found.flip, status: statusLine(texts) };
         if (found.end && !window.__unhookedOutputs && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
           window.__unhookedOutputs = true;
           navigator.mediaDevices.enumerateDevices().then(function (list) {
@@ -891,11 +813,6 @@ extension CallDesk {
             for (var i = 0; i < list.length; i++) names.push(list[i].kind + ' | ' + list[i].label);
             send({ type: 'callDump', json: JSON.stringify({ devices: names, setSinkId: typeof HTMLMediaElement.prototype.setSinkId, selectAudioOutput: typeof navigator.mediaDevices.selectAudioOutput }) });
           }, function () {});
-        }
-        if (found.end) {
-          ['end', 'mic', 'video', 'flip'].forEach(function (k) { if (found[k] && found[k].el.style.opacity !== '0') found[k].el.style.opacity = '0'; });
-          var more = document.querySelector('[aria-label="More call controls"]');
-          if (more && more.style.opacity !== '0') more.style.opacity = '0';
         }
         var key = JSON.stringify(state);
         if (key !== last) { last = key; send(state); }
@@ -941,19 +858,6 @@ extension CallDesk {
           read();
           return true;
         }
-        if (what === 'cameraSettings' || what === 'closeCameraSettings') {
-          var gear = settingsButton();
-          if (what === 'cameraSettings' && !gear) return false;
-          cameraSettings = what === 'cameraSettings';
-          if (cameraSettings) gear.click();
-          else {
-            var close = document.querySelector('[aria-label="Close settings" i], [role="dialog"] button[aria-label="Close" i]');
-            if (close) close.click();
-            layOutCameraSettings();
-          }
-          read();
-          return true;
-        }
         if (what === 'speaker') {
           if (!outs) return false;
           outWant = outWant === 'receiver' ? 'speaker' : 'receiver';
@@ -972,7 +876,7 @@ extension CallDesk {
       // Shrink the page until all of it is on screen.
       var fits = 0;
       function fit() {
-        if (fits >= 4 || !document.body || !document.head || cameraPanel || document.documentElement.hasAttribute('data-unhooked-video-layout')) return;
+        if (fits >= 4 || !document.body || !document.head || document.documentElement.hasAttribute('data-unhooked-video-layout')) return;
         var min = 0, max = window.innerWidth;
         var all = document.body.querySelectorAll('*');
         for (var i = 0; i < all.length && i < 4000; i++) {
@@ -1048,71 +952,6 @@ struct CallMenu: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-    }
-}
-
-/// Unhooked's own call screen. It lies over Instagram's call page and works that page's buttons.
-struct CallScreen: View {
-    let peer: CallPeer
-    let page: CallPage
-    let press: (String) -> Void
-    let end: () -> Void
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(spacing: 14) {
-                Spacer()
-                AsyncImage(url: peer.picture) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Image(systemName: "person.crop.circle.fill")
-                        .resizable()
-                        .foregroundStyle(.gray)
-                }
-                .frame(width: 124, height: 124)
-                .clipShape(Circle())
-                Text(peer.name.isEmpty ? "Instagram call" : peer.name)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                Text(line)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                if page.canEnd {
-                    // The same row of buttons as over Instagram's page: camera, microphone, speaker, end.
-                    CallBar(page: page, press: press, end: end)
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 6)
-                } else {
-                    round(icon: "phone.down.fill", back: .red, front: .white, label: "Cancel", action: end)
-                        .padding(.bottom, 56)
-                }
-            }
-        }
-    }
-
-    private var line: String {
-        if !page.canEnd { return "Starting call" }
-        return page.status.isEmpty ? "Instagram audio call" : page.status
-    }
-
-    private func round(icon: String, back: Color, front: Color, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(front)
-                    .frame(width: 68, height: 68)
-                    .background(back, in: Circle())
-                Text(label)
-                    .font(.footnote)
-                    .foregroundStyle(.white)
-            }
-        }
-        .accessibilityLabel(label)
     }
 }
 

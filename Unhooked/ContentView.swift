@@ -202,157 +202,122 @@ struct ContentView: View {
     }
 }
 
-/// A window Instagram opened for itself, in practice a call. It fills the screen until it closes
-/// itself or is closed here. Closing it ends whatever ran in it.
-///
-/// Instagram's call page is made for computers. So while it can, Unhooked shows its own call screen on
-/// top and works Instagram's buttons from there (see "call window" in CallDesk). Instagram's page stays
-/// underneath. When the video feeds can be recognised, that same web view fits inside the call screen.
+/// Keep the same web view mounted through every state, including minimisation.
 struct PopupWindow: View {
     @ObservedObject var model: WebModel
     let webView: WKWebView
     let close: () -> Void
-    /// The first seconds after the window opens, while the call is being set up.
-    @State private var settingUp = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var page: CallPage { model.callPage }
+    private var problem: Int {
+        if !page.canEnd { return 1 }
+        return page.videos > 0 && !page.videoLayout ? 2 : 0
+    }
 
     var body: some View {
-        let page = model.callPage
-        // Until Instagram's page has a call to show, Unhooked's own "Calling" screen lies over it.
-        let waiting = settingUp && !page.canEnd
-        // A call without pictures shows Unhooked's own screen all the way through: Instagram's page
-        // for it is made for a computer and looks like a web page.
-        let own = waiting || (page.canEnd && page.videos == 0 && !page.videoLayout && !page.cameraSettings)
-        ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
+        let fallback = model.showCallPage && problem != 0
+        ZStack {
+            CallBackdrop()
+            if !page.remoteVideo && !fallback {
+                VStack(spacing: 54) {
+                    CallPortrait(peer: model.callPeer, ringing: page.connectedAt == nil)
+                    if page.videoLayout && page.connectedAt != nil {
+                        Label("No remote video", systemImage: "video.slash")
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .offset(y: -24)
+            }
             PopupWebView(webView: webView)
-                .ignoresSafeArea(.container, edges: page.videoLayout || page.cameraSettings ? [] : .bottom)
-                .clipShape(RoundedRectangle(cornerRadius: page.videoLayout ? 26 : 0))
-                .padding(.horizontal, page.videoLayout ? 16 : 0)
-                .padding(.top, page.videoLayout || page.cameraSettings ? 58 : 0)
-                .padding(.bottom, page.videoLayout || page.cameraSettings ? 94 : 0)
-                .accessibilityHidden(own)
-            if page.videoLayout && !page.remoteVideo {
-                VStack(spacing: 10) {
-                    Image(systemName: "video.slash")
-                        .font(.system(size: 30, weight: .light))
-                    Text("No remote video")
-                        .font(.subheadline)
-                }
-                .foregroundStyle(.white.opacity(0.7))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(false)
+                .ignoresSafeArea(.container, edges: fallback ? [] : .all)
+                .padding(.top, fallback ? 60 : 0)
+                .opacity(page.videoLayout || fallback ? 1 : 0)
+                .allowsHitTesting(fallback)
+                .accessibilityHidden(!fallback)
+            if page.remoteVideo && !fallback {
+                LinearGradient(stops: [.init(color: .black.opacity(0.65), location: 0),
+                                       .init(color: .clear, location: 0.23),
+                                       .init(color: .clear, location: 0.73),
+                                       .init(color: .black.opacity(0.55), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea().allowsHitTesting(false)
             }
-            if own {
-                CallScreen(peer: model.callPeer, page: page, press: { model.calls.press($0) }, end: hangUp)
-            } else if page.canEnd {
-                // The call is on: Instagram's page, with Unhooked's own row of buttons at the bottom.
-                VStack {
-                    Spacer()
-                    CallBar(page: page, press: { model.calls.press($0) }, end: hangUp)
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 6)
-                }
-            } else {
-                // Instagram's page could not be read. It is shown as it is, with a way out.
-                HStack {
-                    Spacer()
-                    Button(action: close) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(10)
-                            .background(.black.opacity(0.55), in: Circle())
-                    }
-                    .accessibilityLabel("Close")
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 6)
-            }
-            // Put the call's screen away and go on using the app. The call goes on.
-            HStack {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { model.callHidden = true }
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .background(.black.opacity(0.45), in: Circle())
-                }
-                .accessibilityLabel("Hide call")
-                if page.videoLayout {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(model.callPeer.name.isEmpty ? "Video call" : model.callPeer.name)
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .accessibilityIdentifier("call-video-header")
-                        if !page.status.isEmpty {
-                            Text(page.status)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.65))
-                        }
-                    }
-                    .lineLimit(1)
-                } else if page.cameraSettings {
-                    Text("Camera settings")
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                }
+            VStack {
+                header(fallback)
                 Spacer()
-                if page.cameraSettings {
-                    Button("Done") { model.calls.press("closeCameraSettings") }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .background(.white.opacity(0.12), in: Capsule())
-                } else if page.canEnd && (page.videoLayout || page.videos > 0) {
-                    if page.remoteVideo {
-                        tool(page.fitVideo ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left",
-                             label: page.fitVideo ? "Fill video" : "Fit video", command: "fit")
-                    }
-                    if page.canFlipCamera {
-                        tool("arrow.triangle.2.circlepath.camera", label: "Switch camera", command: "flip")
-                    } else if page.canOpenCameraSettings {
-                        tool("gearshape", label: "Camera settings", command: "cameraSettings")
-                    }
+                if !fallback {
+                    CallBar(page: page, press: model.calls.press, end: hangUp)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 12)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
             CallPreviewDragTarget(active: page.selfPreview, calls: model.calls)
-                .padding(.horizontal, 16)
-                .padding(.top, 58)
-                .padding(.bottom, 94)
         }
-        .task {
-            // If the call has not come up after a while, stop covering Instagram's page.
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
-            settingUp = false
+        .foregroundStyle(.white)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: page.remoteVideo)
+        .task(id: problem) {
+            model.showCallPage = false
+            guard problem != 0 else { return }
+            do {
+                try await Task.sleep(for: .seconds(problem == 1 ? 8 : 2))
+                model.showCallPage = true
+            } catch { return }
         }
     }
 
-    private func tool(_ icon: String, label: String, command: String) -> some View {
-        Button { model.calls.press(command) } label: {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 42, height: 42)
-                .background(.white.opacity(0.12), in: Circle())
+    private func header(_ fallback: Bool) -> some View {
+        HStack(spacing: 6) {
+            tool("chevron.down", "Hide call") { model.callHidden = true }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.callPeer.displayName)
+                    .font(.headline).lineLimit(1)
+                    .accessibilityIdentifier(page.videoLayout ? "call-video-header" : "call-header")
+                if fallback {
+                    Text("Instagram controls").font(.caption)
+                } else {
+                    CallTime(page: page).font(.subheadline).foregroundStyle(.white.opacity(0.84))
+                }
+            }
+            .shadow(radius: 3)
+            Spacer(minLength: 0)
+            if fallback {
+                tool("xmark", "Close", close)
+            } else {
+                if page.remoteVideo {
+                    tool(page.fitVideo ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left",
+                         page.fitVideo ? "Fill video" : "Fit video") { model.calls.press("fit") }
+                }
+                if page.canFlipCamera && page.video == true {
+                    tool("arrow.triangle.2.circlepath.camera", "Switch camera") { model.calls.press("flip") }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
+    private func tool(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44).background(.black.opacity(0.32), in: Circle())
         }
         .accessibilityLabel(label)
     }
 
     private func hangUp() {
         model.calls.press("end")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { close() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if model.popup === webView { close() }
+        }
     }
 }
 
-/// A native hit target for the small WebKit video. The player itself stays in the call page.
+/// SwiftUI owns position and safe areas. WebKit only paints the original player at that point.
 private struct CallPreviewDragTarget: View {
     let active: Bool
     let calls: CallDesk
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var left = false
     @State private var top = false
     @State private var translation = CGSize.zero
@@ -360,49 +325,51 @@ private struct CallPreviewDragTarget: View {
     var body: some View {
         if active {
             GeometryReader { stage in
-                let center = previewCenter(in: stage.size, translation: translation)
-                Rectangle()
-                    .fill(.clear)
+                let size = stage.size
+                let center = position(size)
+                Rectangle().fill(.clear)
                     .frame(width: 94, height: 132)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(coordinateSpace: .global)
                         .onChanged { drag in
                             translation = drag.translation
-                            let point = previewCenter(in: stage.size, translation: drag.translation)
-                            calls.movePreview(x: point.x - 47, y: point.y - 66)
+                            move(stage, snap: false)
                         }
-                        .onEnded { drag in
-                            let point = previewCenter(in: stage.size, translation: drag.translation)
-                            left = point.x < stage.size.width / 2
-                            top = point.y < stage.size.height / 2
-                            snap()
+                        .onEnded { _ in
+                            let point = position(size)
+                            left = point.x < size.width / 2
+                            top = point.y < size.height / 2
+                            translation = .zero
+                            move(stage, snap: true)
                         })
-                    .onTapGesture(perform: nextCorner)
+                    .onTapGesture { next(stage) }
                     .accessibilityElement()
                     .accessibilityLabel("Move self preview")
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityAction(.default) { nextCorner() }
+                    .accessibilityAction(.default) { next(stage) }
                     .position(center)
+                    .onChange(of: stage.frame(in: .global), initial: true) { _, _ in move(stage, snap: false) }
             }
         }
     }
 
-    private func previewCenter(in size: CGSize, translation: CGSize) -> CGPoint {
-        let x = left ? 59 : size.width - 59
-        let y = top ? 78 : size.height - 78
-        return CGPoint(x: max(59, min(size.width - 59, x + translation.width)),
-                       y: max(78, min(size.height - 78, y + translation.height)))
+    private func position(_ size: CGSize) -> CGPoint {
+        let x = left ? 61 : size.width - 61
+        let y = top ? 132 : size.height - 174
+        return CGPoint(x: max(61, min(size.width - 61, x + translation.width)),
+                       y: max(132, min(size.height - 174, y + translation.height)))
     }
 
-    private func nextCorner() {
+    private func next(_ stage: GeometryProxy) {
         if left { top.toggle() }
         left.toggle()
-        snap()
+        move(stage, snap: true)
     }
 
-    private func snap() {
-        translation = .zero
-        calls.movePreview(x: left ? 0 : 1, y: top ? 0 : 1, snap: true)
+    private func move(_ stage: GeometryProxy, snap: Bool) {
+        let center = position(stage.size)
+        calls.movePreview(x: stage.safeAreaInsets.leading + center.x - 47,
+                          y: stage.safeAreaInsets.top + center.y - 66, snap: snap && !reduceMotion)
     }
 }
 
@@ -412,11 +379,11 @@ struct PopupWebView: UIViewRepresentable {
         // The page fits the screen and stays put: no rubber band that shows a white strip above it.
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        // Black all round, should the page ever be smaller than the screen.
+        // Let the native portrait show through when only the self camera is live.
         webView.isOpaque = false
-        webView.backgroundColor = .black
-        webView.scrollView.backgroundColor = .black
-        webView.underPageBackgroundColor = .black
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        webView.underPageBackgroundColor = .clear
         return webView
     }
     func updateUIView(_ view: WKWebView, context: Context) {}
