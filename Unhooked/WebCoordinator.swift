@@ -103,6 +103,10 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
 
     /// Logged out, Instagram's front page is an advert for the real app. Go straight to the login form instead.
     private func skipLandingPageIfLoggedOut(_ webView: WKWebView) {
+        #if DEBUG
+        // A simulated home page deliberately has neither a session nor a real login flow.
+        if UserDefaults.standard.string(forKey: "testPage") != nil { return }
+        #endif
         guard let url = webView.url, store.isInstagramHost(url.host), url.path == "/" || url.path.isEmpty else { return }
         Task { @MainActor in
             if await !self.isLoggedIn(webView), webView.url?.path == url.path {
