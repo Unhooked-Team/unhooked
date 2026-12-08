@@ -224,6 +224,10 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             let far = CGFloat(body["distance"] as? Double ?? 0) >= WebCoordinator.pullFinger && !(model.webView?.isLoading ?? false)
             model.pull.set(0, live: false)
             if far { reloadAfterPull() }
+        case "loginInfo":
+            #if DEBUG
+            PerfLog.write("LOGIN \(body["text"] as? String ?? "")")
+            #endif
         case "postSeen":
             if let id = body["id"] as? String { UsageTracker.shared.notePostSeen(id) }
         case "blockedReel":

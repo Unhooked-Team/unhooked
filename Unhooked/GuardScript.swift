@@ -1578,16 +1578,41 @@ enum GuardScript {
         function onLogin() {
           return location.pathname === '/' || /^\/(accounts\/(login|onetap|two_factor)|challenge)/.test(location.pathname);
         }
+        // For finding out why AutoFill fills only part (debug builds log it on the phone): which boxes
+        // the page has and how long their text is after a fill. Never the text itself.
+        var reported = '';
+        function describe(box) {
+          return [box.type, 'name=' + (box.name || '-'), 'ac=' + (box.getAttribute('data-unhooked-ac') || box.getAttribute('autocomplete') || '-'),
+            'form=' + (box.form ? 'yes' : 'no')].join(' ');
+        }
+        function watch(box, role) {
+          if (box.__unhookedWatched) { return; }
+          box.__unhookedWatched = true;
+          ['input', 'change'].forEach(function (kind) {
+            box.addEventListener(kind, function (event) {
+              tellApp({ type: 'loginInfo', text: kind + ' ' + role + ' length=' + (box.value || '').length +
+                ' inputType=' + (event.inputType || '-') + ' trusted=' + event.isTrusted });
+            });
+          });
+        }
         function label() {
           if (!onLogin()) { return; }
           var pass = document.querySelector('input[type="password"]');
           if (!pass) { return; }
+          var boxes = Array.prototype.slice.call(document.querySelectorAll('input'));
+          var summary = location.pathname + ' forms=' + document.querySelectorAll('form').length + ' | ' +
+            boxes.filter(function (b) { return b.type !== 'hidden' && b.type !== 'file'; }).map(describe).join(' | ');
+          if (summary !== reported) { reported = summary; tellApp({ type: 'loginInfo', text: 'boxes ' + summary }); }
+          if (!pass.hasAttribute('data-unhooked-ac')) { pass.setAttribute('data-unhooked-ac', pass.getAttribute('autocomplete') || '-'); }
+          watch(pass, 'password');
           if (pass.getAttribute('autocomplete') !== 'current-password') { pass.setAttribute('autocomplete', 'current-password'); }
           var all = Array.prototype.slice.call(document.querySelectorAll('input'));
           for (var i = all.indexOf(pass) - 1; i >= 0; i--) {
             var type = all[i].type;
             if (type === 'text' || type === 'email' || type === 'tel') {
+              if (!all[i].hasAttribute('data-unhooked-ac')) { all[i].setAttribute('data-unhooked-ac', all[i].getAttribute('autocomplete') || '-'); }
               if (all[i].getAttribute('autocomplete') !== 'username') { all[i].setAttribute('autocomplete', 'username'); }
+              watch(all[i], 'username');
               break;
             }
           }
