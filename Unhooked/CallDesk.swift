@@ -867,49 +867,30 @@ extension CallDesk {
 
       var found = {};
       var last = '', lastDump = '';
-      // Whether the other side's sound stopped arriving. Instagram's page shows no muted label for the
-      // other person, so the sound itself is watched: a receiving track the browser marks as muted,
-      // or no sound packets for 1.5 seconds while the call is on.
-      var heard = { packets: -1, since: 0, silent: false, info: '' };
-      async function listen() {
-        var pcs = liveConnections();
-        if (!pcs.length || !found.end) { heard.silent = false; return; }
-        var packets = 0, level = null, trackMuted = false, tracks = 0;
-        for (var i = 0; i < pcs.length; i++) {
-          pcs[i].getReceivers().forEach(function (r) {
-            if (r.track && r.track.kind === 'audio' && r.track.readyState === 'live') { tracks++; if (r.track.muted) trackMuted = true; }
-          });
+      // Debug only. Missing counters and a quiet microphone are different cases.
+      // Poll serially so a slow WebKit reply never piles up more requests.
+      var lastAudio = '';
+      async function sampleAudio() {
+        if (!found.end) return;
+        var rows = 0, counters = 0, packets = 0, errors = 0;
+        for (var pc of liveConnections()) {
           try {
-            var report = await pcs[i].getStats();
+            var report = await pc.getStats();
             report.forEach(function (st) {
-              if (RECORD && st.type === 'inbound-rtp' && !heard.sample) {
-                heard.sample = true;
-                send({ type: 'callDump', json: JSON.stringify({ inboundSample: st }) });
-              }
-              if (st.type === 'inbound-rtp' && (st.kind === 'audio' || st.mediaType === 'audio')) {
-                packets += st.packetsReceived || 0;
-                if (typeof st.audioLevel === 'number') level = Math.max(level || 0, st.audioLevel);
-              }
+              if (st.type !== 'inbound-rtp' || (st.kind !== 'audio' && st.mediaType !== 'audio')) return;
+              rows++;
+              if (Number.isFinite(st.packetsReceived)) { counters++; packets += st.packetsReceived; }
             });
-          } catch (e) {}
+          } catch (e) { errors++; }
         }
-        var t = Date.now();
-        if (packets !== heard.packets) { heard.packets = packets; heard.since = t; }
-        // (A muted receiving track says nothing: Instagram keeps a spare one muted all call long.
-        // Packets that stop for 2 s mean the other side stopped sending.)
-        var together = /\\+ ?1 other|2 people/i.test(shortTexts(20).join(' '));
-        var stalled = together && tracks > 0 && t - heard.since > 2000;
-        var silent = stalled;
-        var info = JSON.stringify({ tracks: tracks, trackMuted: trackMuted, stalled: stalled,
-                                    level: level === null ? null : Math.round(level * 1000) / 1000 });
-        if (RECORD && (silent !== heard.silent || (info !== heard.info && t - (heard.logged || 0) > 1000))) {
-          heard.logged = t;
-          send({ type: 'callDump', json: JSON.stringify({ heard: JSON.parse(info), silent: silent }) });
-        }
-        heard.info = info;
-        heard.silent = silent;
+        var summary = JSON.stringify({audioRows: rows, counters: counters, packets: counters ? packets : null, errors: errors});
+        if (summary !== lastAudio) { lastAudio = summary; send({ type: 'callDump', json: summary }); }
       }
-      setInterval(listen, 500);
+      if (RECORD) {
+        setTimeout(function poll() {
+          sampleAudio().finally(function () { setTimeout(poll, 1000); });
+        }, 1000);
+      }
       function read() {
         var list = buttons();
         found = {};
@@ -944,14 +925,6 @@ extension CallDesk {
                       remoteVideo: videoLayout && videoTiles.indexOf(lastRemote) >= 0,
                       selfPreview: videoLayout && videoTiles.some(function (v) { return v !== lastRemote; }),
                       canFlipCamera: !!found.flip, rearCamera: rearCamera, status: statusLine(texts) };
-        if (found.end && !window.__unhookedOutputs && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
-          window.__unhookedOutputs = true;
-          navigator.mediaDevices.enumerateDevices().then(function (list) {
-            var names = [];
-            for (var i = 0; i < list.length; i++) names.push(list[i].kind + ' | ' + list[i].label);
-            send({ type: 'callDump', json: JSON.stringify({ devices: names, setSinkId: typeof HTMLMediaElement.prototype.setSinkId, selectAudioOutput: typeof navigator.mediaDevices.selectAudioOutput }) });
-          }, function () {});
-        }
         var key = JSON.stringify(state);
         if (key !== last) { last = key; send(state); }
         if (RECORD) {
@@ -973,17 +946,40 @@ extension CallDesk {
       // Sound from the loudspeaker or from the small one at the ear: the page's players are sent to
       // the one wanted. (The iPhone names them "Speaker" and "Receiver", read from a real call.)
       var outs = null, outWant = '';
-      function findOuts() {
-        if (outs || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices || !HTMLMediaElement.prototype.setSinkId) return;
-        navigator.mediaDevices.enumerateDevices().then(function (list) {
+      var findingOutputs = false, retryOutputsAt = 0, outputDelay = 1000, outputVersion = 0;
+      var devices = navigator.mediaDevices;
+      if (devices && devices.addEventListener) devices.addEventListener('devicechange', function () {
+        outputVersion++;
+        outs = null;
+        retryOutputsAt = 0;
+        outputDelay = 1000;
+        soon();
+      });
+      async function findOuts() {
+        var current = navigator.mediaDevices;
+        if (outs || findingOutputs || Date.now() < retryOutputsAt || !current || !current.enumerateDevices ||
+            !HTMLMediaElement.prototype.setSinkId) return;
+        findingOutputs = true;
+        var version = outputVersion;
+        try {
+          var list = await current.enumerateDevices();
+          if (version !== outputVersion) return;
           var o = {};
           for (var i = 0; i < list.length; i++) {
             if (list[i].kind !== 'audiooutput') continue;
             if (/^speaker$/i.test(list[i].label)) o.speaker = list[i].deviceId;
             if (/^receiver$/i.test(list[i].label)) o.receiver = list[i].deviceId;
           }
-          if (o.speaker && o.receiver) outs = o;
-        }, function () {});
+          if (o.speaker && o.receiver) { outs = o; soon(); }
+        } catch (e) {
+          // Permissions and route labels can appear after pickup.
+        } finally {
+          findingOutputs = false;
+          if (!outs && version === outputVersion) {
+            retryOutputsAt = Date.now() + outputDelay;
+            outputDelay = Math.min(8000, outputDelay * 2);
+          }
+        }
       }
       function sendOut() {
         if (!outs || !outWant) return;
