@@ -441,6 +441,16 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
       start: (x, y) => r.listeners['doc:touchstart'](at(x, y)), move: (x, y) => r.listeners['doc:touchmove'](at(x, y)),
       startAbove: (x, y) => r.listeners['doc:touchstart'](above(x, y)), moveAbove: (x, y) => r.listeners['doc:touchmove'](above(x, y)) };
   }
+  for (const scrolls of [true, false]) {
+    for (const distance of [8, 18, 27, 35, 44]) {
+      const drag = typing(true, scrolls);
+      drag.startAbove(150, 630);
+      drag.moveAbove(150, 630 + distance);
+      drag.moveAbove(150, 610);
+      check('keyboard: reverse before strip, scroll=' + scrolls + ', distance=' + distance,
+        drag.blurred() === 0 && drag.prevented() === (scrolls ? 0 : 2));
+    }
+  }
   let k = typing(true);
   k.start(150, 710); k.move(152, 730); k.move(153, 745);
   check('keyboard: a flick down on the message box ends the typing, once', k.blurred() === 1);

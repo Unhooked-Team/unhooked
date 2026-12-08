@@ -482,6 +482,40 @@ final class GestureTests: XCTestCase {
         chatScrollThroughKeyboardDismissal("chat-scroll-dismiss", scrolls: true)
     }
 
+    func testKeyboardGesturesScrolling() { keyboardGestures(scrolls: true) }
+    func testKeyboardGesturesHolding() { keyboardGestures(scrolls: false) }
+
+    private func keyboardGestures(scrolls: Bool) {
+        let name = scrolls ? "gestures-scroll" : "gestures-hold"
+        launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1&replies=1",
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES",
+                       "-extra.scrollWhileClosingKeyboard", scrolls ? "YES" : "NO"])
+        guard openFixtureChat() != nil else { return }
+        let keyboard = app.keyboards.firstMatch
+        func focus() -> Bool {
+            point(0.4, 0.925).tap()
+            guard keyboard.waitForExistence(timeout: 5) else { XCTFail("Composer did not focus"); return false }
+            usleep(500_000)
+            return true
+        }
+        for trial in 1...5 {
+            guard focus() else { return }
+            drag(from: (0.50, 0.488), to: (0.50, 0.516), velocity: 150)
+            XCTAssertTrue(keyboard.exists)
+            drag(from: (0.25, 0.32), to: (0.62, 0.32))
+            XCTAssertTrue(keyboard.exists)
+            let log = try? String(contentsOfFile: "\(out)/\(name).log", encoding: .utf8)
+            XCTAssertEqual(log?.components(separatedBy: "page: fixture reply").count, trial + 1)
+            if trial == 1 { shot("\(name)-after-reply") }
+            drag(from: (0.50, 0.50), to: (0.50, 0.61), hold: 0, velocity: 1_000)
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+            guard focus() else { return }
+            drag(from: (0.50, 0.31), to: (0.50, 0.61), hold: 0, velocity: 150)
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        }
+        shot("\(name)-closed")
+    }
+
     func testChatKeyboardDismissalWithoutScrolling() {
         chatScrollThroughKeyboardDismissal("chat-close-without-scroll", scrolls: false)
     }
