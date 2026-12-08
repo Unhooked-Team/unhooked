@@ -157,6 +157,10 @@ final class KeyboardWatcher {
             self.wasOnScreen = false
             // The keyboard is gone, so the typing is over as far as the page is concerned too.
             // Otherwise the box stays "in use" and a tap on it would not bring the keyboard back.
+            // Not on the login pages: there the keyboard also goes away while the iPhone's Passwords
+            // list is open, and the box must stay selected for the picked login to be filled in
+            // (W's phone, 8 Dec 2026: Passwords unselected the box and nothing was filled).
+            guard self.model?.onLoginPage != true else { return }
             self.model?.webView?.evaluateJavaScript("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
             #if DEBUG
             DebugLog.write("keyboard gone")
