@@ -192,7 +192,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Focus")
                 } footer: {
-                    Text("Messages only opens Unhooked on your messages and closes the feed and search. Today so far: \(UsageTracker.shared.todayText.lowercased()).")
+                    Text("Messages only opens Unhooked on your messages and closes the feed and search.")
                 }
 
                 Section {
@@ -204,7 +204,7 @@ struct SettingsView: View {
                         LabView(model: model)
                     }
                 } header: {
-                    Text("Other")
+                    Text("App")
                 }
 
                 Section {
@@ -290,10 +290,13 @@ struct SettingsView: View {
         }
     }
 
+    /// Everything that is on, in short: "Timer · 30 min a day · Break 20 min".
     private var limitsSummary: String {
-        if store.dailyLimit > 0 { return "\(MinutesField.text(store.dailyLimit)) a day" }
-        if store.breakEvery > 0 { return "Break every \(MinutesField.text(store.breakEvery))" }
-        return "Off"
+        var parts: [String] = []
+        if store.showUsageBar { parts.append("Timer") }
+        if store.dailyLimit > 0 { parts.append("\(MinutesField.text(store.dailyLimit)) a day") }
+        if store.breakEvery > 0 { parts.append("Break \(MinutesField.text(store.breakEvery))") }
+        return parts.isEmpty ? "Off" : parts.joined(separator: " \u{00B7} ")
     }
 
     private var lookSummary: String {
