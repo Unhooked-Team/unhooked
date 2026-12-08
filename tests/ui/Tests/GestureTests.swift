@@ -119,6 +119,8 @@ final class GestureTests: XCTestCase {
                extra: ["-extra.ownBar", "YES", "-testHistory", "YES"], wait: 15)
         let log = try String(contentsOfFile: "\(out)/scan-audit.log", encoding: .utf8)
         XCTAssertTrue(log.contains("audit finished"))
+        XCTAssertTrue(log.contains("bar hidden before paint=true"))
+        XCTAssertTrue(log.contains("late banner hidden=true"))
         shot("scan-audit")
     }
 

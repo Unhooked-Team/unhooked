@@ -49,7 +49,7 @@ function run(startPath, overrides) {
     addEventListener(n, f) { const before = listeners['doc:' + n]; listeners['doc:' + n] = before ? function (e) { before(e); f(e); } : f; },
   };
   const window = { dispatchEvent(e) { log.push('event:' + e.type); if (listeners['win:' + e.type]) listeners['win:' + e.type](e); }, scrollTo() { log.push('scrollTop'); }, addEventListener(n, f) { listeners['win:' + n] = f; }, webkit: { messageHandlers: { unhooked: { postMessage(m) { messages.push(m); } } } } };
-  const ctx = { window, document, location, history, URL, String, RegExp, PopStateEvent: function (type) { this.type = type; }, setInterval(f) { intervals.push(f); }, setTimeout() {}, innerHeight: 800, innerWidth: 400, getComputedStyle: () => ({ position: 'static', overflowY: 'visible' }) };
+  const ctx = { window, document, location, history, URL, String, RegExp, PopStateEvent: function (type) { this.type = type; }, setInterval(f) { return intervals.push(f); }, clearInterval(id) { intervals[id - 1] = () => {}; }, setTimeout() {}, innerHeight: 800, innerWidth: 400, getComputedStyle: () => ({ position: 'static', overflowY: 'visible' }) };
   vm.createContext(ctx);
   vm.runInContext(src, ctx);
   return { log, listeners, styles, location, history, attrs, messages, ctx, intervals };

@@ -357,12 +357,27 @@ enum GuardScript {
         }
       }
 
-      // The banner arrives a moment after a page does. Waiting for the next tick let it flash, so
-      // right after a page change it is looked for several times in quick succession.
+      // Route changes can overlap. Only the latest page needs fast checks.
+      // Keep a slower safety pass for text-only changes outside the observer.
+      var bannerRound = 0, bannersDirty = true, lastSweep = 0;
+      function sweepBanners() {
+        var now = Date.now();
+        if (!bannersDirty && now - lastSweep < 2400) return;
+        bannersDirty = false;
+        lastSweep = now;
+        hideBanners();
+        hideGroups();
+      }
       function bannerBurst() {
-        if (!bannerTexts.length && !groupHeadings.length && !callOn) { return; }
+        var round = ++bannerRound;
+        bannersDirty = true;
+        if (!bannerTexts.length && !groupHeadings.length && !callOn) return;
         [60, 160, 320, 520, 800, 1200, 1800, 2600].forEach(function (delay) {
-          setTimeout(function () { hideBanners(); hideGroups(); placeCall(); }, delay);
+          setTimeout(function () {
+            if (round !== bannerRound) return;
+            sweepBanners();
+            placeCall();
+          }, delay);
         });
       }
 
@@ -625,15 +640,22 @@ enum GuardScript {
         cameFrom = nowAt;
         nowAt = location.pathname;
         // Look again once the grace period below is over.
-        setTimeout(reportBar, 2600);
+        var move = movedAt;
+        setTimeout(function () { if (move === movedAt) reportBar(); }, 2600);
         bannerBurst();
         // For a second, look many times: the bar should change in the same instant as the page does.
         if (watchBar) { clearInterval(watchBar); }
+        if (!ownBar) return;
         var looks = 0;
         watchBar = setInterval(function () {
           looks += 1;
           reportBar();
-          if (looks >= 22) { clearInterval(watchBar); watchBar = null; }
+          var inThread = isChat(location.pathname);
+          if (looks >= 22 || (inThread && !barOver) ||
+              (!inThread && barEl && barEl.isConnected)) {
+            clearInterval(watchBar);
+            watchBar = null;
+          }
         }, 45);
       }
       // Is a chat what is on screen right now? The address changes before Instagram has redrawn.
@@ -718,8 +740,7 @@ enum GuardScript {
         tagBar();
         reportBar();
         tagGear();
-        hideBanners();
-        hideGroups();
+        sweepBanners();
         placeCall();
         reportColors();
         syncBarWithTyping();
@@ -728,7 +749,8 @@ enum GuardScript {
       // A few times a second is plenty for all of the above. tickSoon() is for right after a page change.
       setInterval(tick, 600);
       function tickSoon() { setTimeout(tick, 120); }
-      document.addEventListener('DOMContentLoaded', tick);
+      // startWatching performs the initial tick when the body is available.
+      if (typeof MutationObserver === 'undefined') document.addEventListener('DOMContentLoaded', tick);
 
       // ---------------------------------------------------------------- watch: only what was just added
 
@@ -763,18 +785,28 @@ enum GuardScript {
         waiting.push(article);
       }
       function watch(records) {
+        if (sigList && (!sigList.isConnected || !sigStrip.isConnected)) {
+          watchList(null, null);
+          tellApp({ type: 'typingSig', sig: '' });
+        }
         if (live && (!live.list.isConnected || !live.strip.isConnected)) {
           clearLive();
           tellApp({ type: 'liveListLost' });
         }
         var articles = null;
         var sawVideo = false;
+        var needsBar = ownBar && !(barEl && barEl.isConnected);
+        var barChanged = needsBar && !!barEl;
+        var barLinks = "a[href='/direct/inbox/'],a[href='/explore/']";
         var chats = inChats();
         for (var r = 0; r < records.length; r++) {
           var added = records[r].addedNodes;
           for (var n = 0; n < added.length; n++) {
             var node = added[n];
+            if (node.nodeType === 1 || node.nodeType === 3) bannersDirty = true;
             if (node.nodeType !== 1) { continue; }
+            if (needsBar && !barChanged && (node.matches(barLinks) ||
+                (node.firstElementChild && node.querySelector(barLinks)))) barChanged = true;
             if (articleTexts.length) {
               if (node.tagName === 'ARTICLE') {
                 (articles || (articles = [])).push(node);
@@ -792,12 +824,11 @@ enum GuardScript {
           for (var a = 0; a < articles.length; a++) { checkLater(articles[a]); }
         }
         // Instagram's bar is hidden in the same moment it appears, so it never shows next to ours.
-        if (ownBar && !(barEl && barEl.isConnected)) { tagBar(); reportBar(); }
+        if (barChanged) { tagBar(); reportBar(); }
         if (sawVideo) { handleReelViewers(); }
       }
       function startWatching() {
         if (!document.body || typeof MutationObserver === 'undefined') { return; }
-        tagBar();
         if (articleTexts.length) {
           var present = document.getElementsByTagName('article');
           for (var i = 0; i < present.length; i++) { checkLater(present[i]); }
@@ -1259,6 +1290,7 @@ enum GuardScript {
       // came up, and shows it again when the keyboard goes. The picture is only right while the chat
       // has not changed, so the page says when it has: how long the list is, how tall the strip is.
       var sigList = null, sigStrip = null, sigLast = '', sigDue = false, sigWatch = null;
+      var sigResize = null;
       var keyboardScrollAnchor = null;
       var settlingKeyboardScroll = null;
       function keepKeyboardScroll(list, reversed, direction, distance) {
@@ -1304,11 +1336,19 @@ enum GuardScript {
         if (sigList && sigList.removeEventListener) { sigList.removeEventListener('scroll', sigSoon); }
         sigList = list; sigStrip = strip;
         if (sigWatch) { sigWatch.disconnect(); sigWatch = null; }
+        if (sigResize) { sigResize.disconnect(); sigResize = null; }
         if (!list) { sigLast = ''; return ''; }
         sigLast = sigNow();
         if (typeof MutationObserver === 'function' && document.body) {
           sigWatch = new MutationObserver(sigSoon);
-          sigWatch.observe(document.body, { childList: true, subtree: true, characterData: true });
+          var changes = { childList: true, subtree: true, characterData: true };
+          sigWatch.observe(list, changes);
+          sigWatch.observe(strip, changes);
+        }
+        if (typeof ResizeObserver === 'function') {
+          sigResize = new ResizeObserver(sigSoon);
+          sigResize.observe(strip);
+          sigResize.observe(list);
         }
         if (list.addEventListener) { list.addEventListener('scroll', sigSoon, { passive: true }); }
         return sigLast;

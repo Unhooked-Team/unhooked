@@ -40,6 +40,18 @@ async function run(){
     },250);
     return timer;
   });
+  const bar=document.createElement('nav');
+  bar.style.position='fixed';
+  bar.innerHTML='<a href="/direct/inbox/">Inbox</a><a href="/explore/">Explore</a>';
+  document.body.append(bar);
+  await Promise.resolve();
+  say('bar hidden before paint='+bar.hasAttribute('data-unhooked-bar'));
+  const banner=document.createElement('aside');
+  banner.style.position='fixed';
+  banner.innerHTML='<button>Use the app</button>';
+  document.body.append(banner);
+  await wait(800);
+  say('late banner hidden='+banner.hasAttribute('data-unhooked-hidden'));
   statusLine.textContent='Finished';
   say('audit finished');
 }
