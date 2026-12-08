@@ -242,6 +242,9 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             // The chat changed while a box is typed in (a message came or went, the box grew).
             (model.webView?.superview as? WebContainerView)?.typing?.sig = body["sig"] as? String ?? ""
         case "callTap":
+            // A second call tap while browsing should restore the first call and keep its identity.
+            if model.popup != nil { model.callHidden = false; break }
+            guard model.callStatus == nil, model.ringing == nil else { break }
             guard model.chatThread != nil else { break }
             let peer = body["peer"] as? [String: Any] ?? [:]
             model.callPeer = CallPeer(name: peer["name"] as? String ?? "",

@@ -4,6 +4,7 @@ import WebKit
 struct ContentView: View {
     @StateObject private var model = WebModel()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // The keyboard changes nothing here: it comes up over the bar, and the page ends at the keyboard.
@@ -131,35 +132,43 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $model.showIntro, onDismiss: { model.applyRulesIfEdited() }) {
             IntroView(model: model)
         }
-        // The call's screen lies over everything. Put away (the arrow at its top left), it stays in
-        // place unseen, so the call goes on, and a green bar at the top brings it back.
+        // Reserve space above the page so the return control never covers a navigation button.
         .safeAreaInset(edge: .top, spacing: 0) {
             if model.popup != nil && model.callHidden {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { model.callHidden = false }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "phone.fill")
-                        Text("Back to call")
+                Button { model.callHidden = false } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: model.callPage.remoteVideo ? "video.fill" : "phone.fill")
+                        Text(model.callPeer.displayName).lineLimit(1)
+                        CallTime(page: model.callPage).layoutPriority(1)
+                        if model.callPage.mic == false { Image(systemName: "mic.slash.fill") }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18)
+                    .frame(height: 44)
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 30)
-                    .background(Color.green)
+                    .background(Color(red: 0.02, green: 0.42, blue: 0.28))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back to call")
+                .accessibilityValue(model.callPeer.displayName)
+                .transition(.opacity)
             }
         }
         .overlay {
             if let popup = model.popup {
                 PopupWindow(model: model, webView: popup) { model.closeCallWindow() }
+                    .id(ObjectIdentifier(popup))
+                    .scaleEffect(model.callHidden && !reduceMotion ? 0.18 : 1, anchor: .top)
                     .opacity(model.callHidden ? 0 : 1)
                     .allowsHitTesting(!model.callHidden)
                     .accessibilityHidden(model.callHidden)
+                    .transition(.opacity)
             }
         }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: model.callHidden)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.popup != nil)
         .onAppear { UsageTracker.shared.start() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
