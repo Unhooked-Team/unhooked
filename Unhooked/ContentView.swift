@@ -87,14 +87,15 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .overlay {
             if let status = model.callStatus {
-                CallStatusView(text: status) { model.calls.cancelDial() }
+                CallInvitation(peer: model.callPeer, status: status, cancel: model.calls.cancelDial)
             }
         }
         .overlay {
             if let call = model.ringing {
-                IncomingCallView(call: call,
-                                 decline: { model.calls.answer(false) },
-                                 join: { model.calls.answer(true) })
+                CallInvitation(peer: CallPeer(name: call.name, picture: call.picture),
+                               status: call.video ? "Incoming video call" : "Incoming audio call",
+                               video: call.video, cancel: { model.calls.answer(false) },
+                               join: { model.calls.answer(true) })
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.ringing)

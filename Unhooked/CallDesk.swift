@@ -91,6 +91,19 @@ struct CallPage: Equatable {
     var cameraSettings = false
     /// A short line from Instagram's page, such as "Calling..." or the call time. Empty when none was found.
     var status = ""
+    var connectedAt: Date?
+
+    mutating func updateClock(previous: Date?, receivingAudio: Bool) {
+        connectedAt = previous
+        let parts = status.split(separator: ":").compactMap { Int($0) }
+        if (2...3).contains(parts.count) {
+            let seconds = parts.reduce(0) { $0 * 60 + $1 }
+            let start = Date().addingTimeInterval(-Double(seconds))
+            if abs(previous?.timeIntervalSince(start) ?? 10) > 1.5 { connectedAt = start }
+        } else if previous == nil && canEnd && status.isEmpty && (remoteVideo || receivingAudio) {
+            connectedAt = Date()
+        }
+    }
 }
 
 /// Calls.
@@ -327,6 +340,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.canOpenCameraSettings = body["canOpenCameraSettings"] as? Bool ?? false
             page.cameraSettings = body["cameraSettings"] as? Bool ?? false
             page.status = body["status"] as? String ?? ""
+            page.updateClock(previous: model?.callPage.connectedAt, receivingAudio: body["receivingAudio"] as? Bool == true)
             if model?.callPage != page { model?.callPage = page }
             // The choice between audio and video was already made, so Instagram's "Start call" is pressed at once.
             if page.canStart, !startPressed {
@@ -856,6 +870,10 @@ extension CallDesk {
         if (found.end) findOuts();
         sendOut();
         var state = { type: 'callState', canStart: !!found.start && !found.end, canEnd: !!found.end,
+                      receivingAudio: Array.from(document.querySelectorAll('audio,video')).some(function (v) {
+                        return !v.paused && !v.muted && v.srcObject && v.srcObject.getAudioTracks &&
+                          v.srcObject.getAudioTracks().some(function (t) { return !t.muted && t.readyState === 'live'; });
+                      }),
                       hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
                       hasVideo: !!found.video, video: cameraOn,
                       hasSpeaker: !!outs, speaker: outWant !== 'receiver',
@@ -1116,80 +1134,5 @@ struct DeskHolder: UIViewRepresentable {
             holder.subviews.forEach { $0.removeFromSuperview() }
             holder.addSubview(webView)
         }
-    }
-}
-
-/// Unhooked's own screen for an incoming call.
-struct IncomingCallView: View {
-    let call: IncomingCall
-    let decline: () -> Void
-    let join: () -> Void
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VStack(spacing: 14) {
-                Spacer()
-                AsyncImage(url: call.picture) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Image(systemName: "person.crop.circle.fill")
-                        .resizable()
-                        .foregroundStyle(.gray)
-                }
-                .frame(width: 112, height: 112)
-                .clipShape(Circle())
-                Text(call.name.isEmpty ? "Instagram call" : call.name)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                Text(call.video ? "Incoming video call" : "Incoming audio call")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                HStack(spacing: 72) {
-                    round(icon: "phone.down.fill", colour: .red, label: "Decline", action: decline)
-                    round(icon: call.video ? "video.fill" : "phone.fill", colour: .green, label: "Join", action: join)
-                }
-                .padding(.bottom, 56)
-            }
-        }
-        .transition(.opacity)
-    }
-
-    private func round(icon: String, colour: Color, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 68, height: 68)
-                    .background(colour, in: Circle())
-                Text(label)
-                    .font(.footnote)
-                    .foregroundStyle(.white)
-            }
-        }
-        .accessibilityLabel(label)
-    }
-}
-
-/// The small notice while a call is being set up.
-struct CallStatusView: View {
-    let text: String
-    let cancel: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ProgressView()
-            Text(text).font(.subheadline)
-            Button("Cancel", action: cancel)
-                .font(.subheadline.weight(.semibold))
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
     }
 }
