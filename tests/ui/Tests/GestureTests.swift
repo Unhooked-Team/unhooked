@@ -114,6 +114,14 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(log.contains("row movement=328 offset=240"))
     }
 
+    func testPageScanAudit() throws {
+        launch("scan-audit", page: "scan-audit.html", path: "/direct/inbox/",
+               extra: ["-extra.ownBar", "YES", "-testHistory", "YES"], wait: 15)
+        let log = try String(contentsOfFile: "\(out)/scan-audit.log", encoding: .utf8)
+        XCTAssertTrue(log.contains("audit finished"))
+        shot("scan-audit")
+    }
+
     func testPageWatchdog() {
         let log = URL(fileURLWithPath: "\(out)/page-watchdog.log")
         launch("page-watchdog", page: "page-watchdog.html", path: "/watchdog/", extra: ["-watchPageTrace", "YES"], wait: 0)
