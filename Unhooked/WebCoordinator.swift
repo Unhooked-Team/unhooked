@@ -234,10 +234,15 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             func number(_ key: String) -> CGFloat { CGFloat(body[key] as? Double ?? -1) }
             (model.webView?.superview as? WebContainerView)?.typing = WebContainerView.Typing(
                 listTop: number("listTop"), stripBottom: number("stripBottom"), pageHeight: number("height"),
-                atEnd: body["atEnd"] as? Bool ?? false, at: Date(), sig: body["sig"] as? String ?? "", upside: body["upside"] as? Bool ?? false)
+                atEnd: body["atEnd"] as? Bool ?? false, at: Date(), sig: body["sig"] as? String ?? "", upside: body["upside"] as? Bool ?? false,
+                live: body["live"] as? Bool ?? false)
             #if DEBUG
             DebugLog.write("typing: list begins at \(Int(number("listTop"))), strip ends at \(Int(number("stripBottom"))) of \(Int(number("height"))), list at its end: \(body["atEnd"] as? Bool ?? false)")
             #endif
+        #if DEBUG
+        case "liveListLost":
+            (model.webView?.superview as? WebContainerView)?.liveListLost()
+        #endif
         case "typingSig":
             // The chat changed while a box is typed in (a message came or went, the box grew).
             (model.webView?.superview as? WebContainerView)?.typing?.sig = body["sig"] as? String ?? ""

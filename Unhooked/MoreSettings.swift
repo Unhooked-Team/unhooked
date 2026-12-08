@@ -43,6 +43,15 @@ struct LabView: View {
             }
 
             Section {
+                #if DEBUG
+                Toggle("Live messages", isOn: Binding(
+                    get: { store.scrollWhileClosingKeyboard && store.liveKeyboard },
+                    set: { toggle(\.liveKeyboard).wrappedValue = $0 }
+                ))
+                .disabled(!store.scrollWhileClosingKeyboard)
+                Text("Try moving the live list with the keyboard in supported chats. Leave scrolling on for this trial.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                #endif
                 Toggle("Scroll while closing keyboard", isOn: toggle(\.scrollWhileClosingKeyboard))
             } header: {
                 Text("Keyboard")

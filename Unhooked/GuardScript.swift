@@ -270,6 +270,9 @@ enum GuardScript {
         if (rules.greyscale) {
           lines.push('html { filter: grayscale(1) !important; }');
         }
+        if (rules.liveKeyboard) {
+          lines.push('[data-unhooked-live]::after { content:""; flex:0 0 var(--unhooked-room); }');
+        }
         var css = lines.join('\n');
         var parent = document.head || document.documentElement;
         if (!parent) { return; }
@@ -617,6 +620,7 @@ enum GuardScript {
       var nowAt = location.pathname;
       var watchBar = null;
       function moved() {
+        if (live && live.path !== location.pathname) clearLive();
         movedAt = Date.now();
         cameFrom = nowAt;
         nowAt = location.pathname;
@@ -759,6 +763,10 @@ enum GuardScript {
         waiting.push(article);
       }
       function watch(records) {
+        if (live && (!live.list.isConnected || !live.strip.isConnected)) {
+          clearLive();
+          tellApp({ type: 'liveListLost' });
+        }
         var articles = null;
         var sawVideo = false;
         var chats = inChats();
@@ -1169,6 +1177,63 @@ enum GuardScript {
       // and a list of messages above it that stands at its end, the app lets the messages glide up
       // with the keyboard (see keyboardMoves in the app). For that the list has to stand at its end
       // again once the page is shorter, so that is seen to here (keepAtEnd).
+      // A reverse flex list needs extra scroll room above its oldest message.
+      // Keep React's children untouched. Cancel only animations we created.
+      var live = null;
+      // A wide editor may already pass typingStrip's width test. Move its
+      // surrounding controls too, without pulling the list or header along.
+      function composerRow(strip, list) {
+        var bottom = list.getBoundingClientRect().bottom;
+        for (var i = 0; i < 6; i++) {
+          var parent = strip.parentElement;
+          if (!parent || parent === document.body || parent.contains(list)) break;
+          var rect = parent.getBoundingClientRect();
+          if (!rect.height || rect.top < bottom - 4 || rect.height > innerHeight / 3) break;
+          strip = parent;
+        }
+        return strip;
+      }
+      function clearLive() {
+        if (!live) return;
+        live.animations.forEach(function (a) { a.cancel(); });
+        live.list.removeAttribute('data-unhooked-live');
+        live.list.style.removeProperty('--unhooked-room');
+        live = null;
+      }
+      if (rules.liveKeyboard && scrollWhileClosingKeyboard) {
+        window.__unhookedLiveKeyboard = function (inset, duration) {
+          if (!live) return false;
+          var state = live, list = state.list, strip = state.strip;
+          if (!list.isConnected || !strip.isConnected || state.path !== location.pathname ||
+              (inset && (list.clientHeight < inset + 80 || !strip.contains(document.activeElement)))) {
+            clearLive();
+            return false;
+          }
+          var from = state.inset;
+          state.animations.forEach(function (a) { a.cancel(); });
+          state.animations = [];
+          state.inset = inset;
+          if (inset) {
+            list.style.setProperty('--unhooked-room', inset + 'px');
+            list.setAttribute('data-unhooked-live', '');
+          }
+          var options = {duration: duration, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'both'};
+          function frame(y, clip) {
+            var f = {translate: '0 ' + (-y) + 'px'};
+            if (clip) f.clipPath = 'inset(' + y + 'px 0 0)';
+            return f;
+          }
+          try {
+            state.animations.push(list.animate([frame(from,true),frame(inset,true)], options));
+            state.animations.push(strip.animate([frame(from,false),frame(inset,false)], options));
+            if (!inset) state.animations[0].onfinish = function () {
+              if (live === state && !state.inset) clearLive();
+            };
+            return true;
+          } catch (e) { clearLive(); return false; }
+        };
+        window.addEventListener('pagehide', clearLive);
+      }
       var endList = null;
       function listAbove(strip) {
         if (!document.elementFromPoint) { return null; }
@@ -1266,7 +1331,27 @@ enum GuardScript {
           info.atEnd = left < 4;
           if (info.upside) { keepKeyboardScroll(list, true, -1, left); }
           else if (info.atEnd) { endList = list; }
-          info.sig = watchList(list, strip);
+          if (rules.liveKeyboard && scrollWhileClosingKeyboard && info.upside) {
+            strip = composerRow(strip, list);
+            box = strip.getBoundingClientRect();
+            info.stripBottom = box.bottom;
+          }
+          if (rules.liveKeyboard && window.__unhookedLiveKeyboard && info.upside && isChat(location.pathname) &&
+              !list.contains(strip) && !strip.contains(list) && list.animate && strip.animate &&
+              box.bottom >= window.innerHeight - 70 && getComputedStyle(list).display === 'flex' &&
+              strip !== event.target && getComputedStyle(strip).translate === 'none' &&
+              getComputedStyle(list).translate === 'none' && getComputedStyle(list).clipPath === 'none' && getComputedStyle(list, '::after').content === 'none' &&
+              !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            if (live && (live.list !== list || live.strip !== strip)) clearLive();
+            if (!live) live = {list: list, strip: strip, path: location.pathname, animations: [], inset: 0};
+            info.live = true;
+          }
+          if (info.live) {
+            keyboardScrollAnchor = null;
+            watchList(null, null);
+          } else {
+            info.sig = watchList(list, strip);
+          }
         }
         tellApp(info);
       }, true);

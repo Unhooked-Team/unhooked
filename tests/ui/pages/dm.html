@@ -30,6 +30,14 @@ function draw(){
       l.addEventListener('scroll', report, {passive:true});
       report();
     }else{ l.scrollTop=l.scrollHeight; }
+    if(reverse) new MutationObserver(function(){
+      if(l.hasAttribute('data-unhooked-live')) setTimeout(function(){
+        var editor=document.getElementById('box'), send=document.querySelector('#bar span');
+        if(!editor || !send || !l.hasAttribute('data-unhooked-live')) return;
+        var gap=Math.abs(editor.getBoundingClientRect().top-send.getBoundingClientRect().top);
+        say('live controls aligned='+(gap<10)+' viewport='+innerHeight);
+      },450);
+    }).observe(l,{attributes:true,attributeFilter:['data-unhooked-live']});
     var b=document.getElementById('box'); b.addEventListener('focus',function(){say('box focus')}); b.addEventListener('blur',function(){say('box blur')}); b.addEventListener('input',function(){say('box holds '+b.textContent.length+' letters')});}
   say(chat?'chat drawn':'list drawn');
 }

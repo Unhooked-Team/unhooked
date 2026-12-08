@@ -543,10 +543,14 @@ final class GestureTests: XCTestCase {
         chatScrollThroughKeyboardDismissal("chat-close-without-scroll", scrolls: false)
     }
 
-    private func chatScrollThroughKeyboardDismissal(_ name: String, scrolls: Bool) {
-        let mode = scrolls ? [] : ["-extra.scrollWhileClosingKeyboard", "NO"]
+    func testLiveKeyboardDismissal() {
+        chatScrollThroughKeyboardDismissal("live-dismiss", scrolls: true, live: true)
+    }
+
+    private func chatScrollThroughKeyboardDismissal(_ name: String, scrolls: Bool, live: Bool = false) {
+        let mode = ["-extra.scrollWhileClosingKeyboard", scrolls ? "YES" : "NO"]
         launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1",
-               extra: ["-testHistory", "YES", "-softKeyboard", "YES"] + mode)
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES", "-extra.liveKeyboard", live ? "YES" : "NO"] + mode)
         guard openFixtureChat() != nil else { return }
         let log = URL(fileURLWithPath: "\(out)/\(name).log")
         func offset() -> Int? {
@@ -568,6 +572,12 @@ final class GestureTests: XCTestCase {
         drag(from: (0.50, 0.30), to: (0.50, 0.59), hold: 0.25, velocity: 150)
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         shot("\(name)-2-after")
+        if live {
+            let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            XCTAssertTrue(text.contains("keyboard live inset=0"))
+            XCTAssertTrue(text.contains("live controls aligned=true"))
+            XCTAssertFalse(text.contains("keyboard: messages glide"))
+        }
         guard let after = offset() else { XCTFail("The fixture did not report its final offset"); return }
         if scrolls {
             XCTAssertGreaterThan(after, before + 50, "Dismissing should keep the place reached by the drag")
@@ -588,7 +598,7 @@ final class GestureTests: XCTestCase {
         guard lab.waitForExistence(timeout: 10) else { XCTFail("Lab missing from settings"); return }
         lab.tap()
         let toggle = app.switches["Scroll while closing keyboard"]
-        if !toggle.isHittable { app.swipeUp() }
+        if !toggle.exists || !toggle.isHittable { app.swipeUp() }
         guard toggle.isHittable, let original = toggle.value as? String else {
             XCTFail("Keyboard close switch missing from the Lab")
             return
@@ -597,7 +607,9 @@ final class GestureTests: XCTestCase {
         control.tap()
         XCTAssertEqual(toggle.value as? String, original == "1" ? "0" : "1")
         shot("keyboard-close-lab-1-switched")
+        usleep(650_000)
         control.tap()
+        usleep(650_000)
         XCTAssertEqual(toggle.value as? String, original)
     }
 

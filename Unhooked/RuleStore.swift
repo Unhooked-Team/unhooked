@@ -85,6 +85,7 @@ struct ChoiceOption: Codable, Identifiable {
 struct ActiveRules: Codable {
     #if DEBUG
     var waitForInbox = true
+    var liveKeyboard = false
     #endif
     var home: String
     var hide: [String]
@@ -172,6 +173,13 @@ final class RuleStore {
         get { defaults.bool(forKey: "extra.systemSwipe") }
         set { defaults.set(newValue, forKey: "extra.systemSwipe") }
     }
+
+    #if DEBUG
+    var liveKeyboard: Bool {
+        get { defaults.bool(forKey: "extra.liveKeyboard") }
+        set { defaults.set(newValue, forKey: "extra.liveKeyboard") }
+    }
+    #endif
 
     var scrollWhileClosingKeyboard: Bool {
         get { defaults.object(forKey: "extra.scrollWhileClosingKeyboard") == nil || defaults.bool(forKey: "extra.scrollWhileClosingKeyboard") }
@@ -357,6 +365,7 @@ final class RuleStore {
             rules.blockPaths += ["^/$", "^/explore(/|$)"]
         }
         #if DEBUG
+        rules.liveKeyboard = defaults.bool(forKey: "extra.liveKeyboard")
         // Testing aid: "-debugDropAll YES" cuts every post, to see what Instagram does with an empty feed.
         if defaults.bool(forKey: "debugDropAll") { rules.dropFeedItems.append("all") }
         #endif

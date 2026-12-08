@@ -54,6 +54,7 @@ final class WebContainerView: UIView {
         /// The list is filled from the bottom up: it keeps its distance to its end when the page
         /// gets shorter or taller, so its messages move with the box wherever it is scrolled to.
         var upside = false
+        var live = false
     }
     var typing: Typing?
 
@@ -69,6 +70,16 @@ final class WebContainerView: UIView {
     }
     private var kept: Kept?
     private var usedKept = false
+    #if DEBUG
+    private var liveKeyboard = false
+
+    func liveListLost() {
+        guard liveKeyboard else { return }
+        liveKeyboard = false
+        typing = nil
+        followKeyboard(true)
+    }
+    #endif
 
     /// How tall the page may be with the keyboard where the guide says it is.
     private var guideHeight: CGFloat {
@@ -77,6 +88,12 @@ final class WebContainerView: UIView {
 
     /// A keyboard that is simply there (`true`) or simply gone. One that is on its way goes through `keyboardMoves`.
     func followKeyboard(_ follow: Bool) {
+        #if DEBUG
+        if !follow && liveKeyboard {
+            liveKeyboard = false
+            webView.evaluateJavaScript("window.__unhookedLiveKeyboard?.(0, 0)")
+        }
+        #endif
         paceRound += 1
         dropCurtain()
         arrive(up: follow)
@@ -113,6 +130,26 @@ final class WebContainerView: UIView {
         let round = paceRound
         stopPace()
         dropCurtain()
+        #if DEBUG
+        // Leave the viewport full height. Only the list and input move inside it.
+        if liveKeyboard || (inset > 100 && typing?.live == true && webView.transform.isIdentity) {
+            liveKeyboard = inset > 0
+            kept = nil
+            arrive(up: false)
+            let script = "window.__unhookedLiveKeyboard?.(\(Int(inset.rounded())), \(Int(duration * 1000)))"
+            webView.evaluateJavaScript(script) { [weak self] value, _ in
+                guard let self, self.paceRound == round else { return }
+                if value as? Bool == true {
+                    DebugLog.write("keyboard live inset=\(Int(inset))")
+                } else if inset > 0 {
+                    self.liveKeyboard = false
+                    self.arrive(up: true)
+                    DebugLog.write("keyboard live fallback")
+                }
+            }
+            return
+        }
+        #endif
         guard duration > 0.05, abs(from - to) > 1, window != nil else {
             arrive(up: inset > 0)
             return
