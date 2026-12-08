@@ -590,7 +590,7 @@ final class GestureTests: XCTestCase {
 
     /// "5 more minutes" on the limit screen: the screen goes and the time line grows an orange "left" part.
     func testExtraTime() {
-        launch("extra", page: "plain.html", path: "/", extra: ["-extra.dailyLimit", "15", "-debugUsage", "1000", "-resetExtra", "YES"], wait: 2)
+        launch("extra", page: "plain.html", path: "/", extra: ["-extra.dailyLimit", "15", "-debugUsage", "1000", "-resetExtra", "YES", "-extra.usageFlash", "15"], wait: 2)
         let more = app.buttons["5 more minutes"].firstMatch
         _ = more.waitForExistence(timeout: 25)
         sleep(1)

@@ -51,16 +51,19 @@ struct UsageBar: View {
                                 removal: .opacity))
                     }
                 }
-                // The line widens and the orange part grows in with it, in one movement.
-                // The numbers themselves change in place, without fading into each other.
-                .animation(.spring(response: 0.45, dampingFraction: 0.82), value: showsExtra)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(over ? Color.white : (darkBackground ? Color.white : Color.black).opacity(0.72))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
                 .background {
-                    if over { Capsule().fill(Color.red).modifier(Pulse(on: true)) }
+                    if over { PulsingRed() }
                 }
+                // Whatever is inside stays inside the line while it grows: the orange part is
+                // uncovered by the red as it widens, never drawn past its edge.
+                .clipShape(Capsule())
+                // The line, red included, widens and the orange part grows in with it, in one
+                // movement. The numbers themselves change in place, without fading into each other.
+                .animation(.spring(response: 0.45, dampingFraction: 0.82), value: showsExtra)
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .contentShape(Rectangle())
@@ -79,17 +82,18 @@ extension UsageBar {
     }
 }
 
-/// A slow fade in and out, only while switched on.
-private struct Pulse: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on {
-            content.phaseAnimator([1.0, 0.55]) { view, phase in
-                view.opacity(phase)
-            } animation: { _ in .easeInOut(duration: 0.8) }
-        } else {
-            content
-        }
+/// The red behind the line when today's time is past the chosen mark. Only its brightness is
+/// animated, so it grows and shrinks with the line exactly, and anything inside stays inside it.
+private struct PulsingRed: View {
+    @State private var dim = false
+
+    var body: some View {
+        Capsule()
+            .fill(Color.red)
+            .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { content in
+                content.opacity(dim ? 0.55 : 1)
+            }
+            .onAppear { dim = true }
     }
 }
 
@@ -131,62 +135,47 @@ struct UsageBarSettings: View {
     }
 }
 
-/// "Need help logging in?" over Instagram's login page. The minus button shrinks it to a small "?".
+/// "Need help logging in?" on Instagram's login pages. It sits in its own strip above the page,
+/// so it never covers any of Instagram's buttons, and it stays until you are logged in.
 struct LoginHelpBar: View {
-    @AppStorage("loginHelp.collapsed") private var collapsed = false
+    /// The page's colour behind it. The bar is drawn dark on a dark page and light on a light one.
+    let background: UIColor
     let open: () -> Void
 
+    private var dark: Bool {
+        var white: CGFloat = 0
+        background.getWhite(&white, alpha: nil)
+        return white < 0.5
+    }
+
     var body: some View {
-        Group {
-            if collapsed {
-                HStack {
-                    Spacer()
-                    Button(action: open) {
-                        Image(systemName: "questionmark")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.blue)
-                            .frame(width: 40, height: 40)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .accessibilityLabel("Help with logging in")
-                }
-                .padding(.trailing, 16)
-            } else {
-                HStack(spacing: 12) {
-                    Button(action: open) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "questionmark")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(.blue)
-                                .frame(width: 38, height: 38)
-                                .background(Color.blue.opacity(0.18), in: Circle())
-                            Text("Need help logging in?")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.primary)
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { collapsed = true }
-                    } label: {
-                        Image(systemName: "minus")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 34, height: 34)
-                            .background(Color.primary.opacity(0.08), in: Circle())
-                    }
-                    .accessibilityLabel("Make smaller")
-                }
-                .padding(.leading, 8)
-                .padding(.trailing, 10)
-                .padding(.vertical, 8)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.horizontal, 16)
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: "questionmark")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.blue)
+                    .frame(width: 32, height: 32)
+                    .background(Color.blue.opacity(0.18), in: Circle())
+                Text("Need help logging in?")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            .padding(.vertical, 7)
+            .background(.regularMaterial, in: Capsule())
+            .contentShape(Capsule())
         }
-        .padding(.top, 8)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .environment(\.colorScheme, dark ? .dark : .light)
+        .accessibilityLabel("Need help logging in?")
     }
 }
 
