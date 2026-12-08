@@ -113,6 +113,14 @@
       other.setAttribute('aria-label', 'Extra feed');
       other.setAttribute('role', 'button');
     } else if (thread === '456') {
+      var participant = doc.createElement('div');
+      participant.setAttribute('role', 'button');
+      participant.setAttribute('aria-label', 'Other participant, microphone off');
+      participant.textContent = 'Other participant';
+      stage.prepend(participant);
+      camera.addEventListener('click', function () {
+        participant.setAttribute('aria-label', 'Other participant, microphone on');
+      });
       var gear = doc.createElement('div');
       gear.setAttribute('role', 'button');
       gear.innerHTML = '<svg aria-label="Settings" width="24" height="24"></svg>';

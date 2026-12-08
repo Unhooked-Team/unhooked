@@ -69,6 +69,7 @@ struct CallPage: Equatable {
     var hasMic = false
     /// true: microphone live. false: muted. nil: could not tell.
     var mic: Bool?
+    var remoteMuted = false
     /// There is a camera button, and whether the camera is on (nil: could not tell).
     var hasVideo = false
     var video: Bool?
@@ -320,6 +321,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.canEnd = body["canEnd"] as? Bool ?? false
             page.hasMic = body["hasMic"] as? Bool ?? false
             page.mic = body["mic"] as? Bool
+            page.remoteMuted = body["remoteMuted"] as? Bool ?? false
             page.hasVideo = body["hasVideo"] as? Bool ?? false
             page.video = body["video"] as? Bool
             page.hasSpeaker = body["hasSpeaker"] as? Bool ?? false
@@ -624,11 +626,34 @@ extension CallDesk {
         }
         return out;
       }
+      // A participant tile often has role=button too. Never press it as the local mic control.
+      function participantMuted(label) {
+        return !/^(mic(?:rophone)?\\b|your\\b|you\\b|mute\\b|unmute\\b)/i.test(label) &&
+          /(?:, | is | has |'s |’s |: )(?:muted(?: (?:their )?(?:mic|microphone))?|(?:microphone|mic) (?:is )?(?:muted|off))$/i.test(label);
+      }
+      function remoteMuted(texts) {
+        if (texts.some(participantMuted)) return true;
+        var nodes = document.querySelectorAll('[aria-label], [title]');
+        for (var i = 0; i < nodes.length; i++) {
+          var node = nodes[i], label = (node.getAttribute('aria-label') || node.getAttribute('title') || '').trim();
+          if (!/muted|mic(?:rophone)? off/i.test(label) || !node.getClientRects().length ||
+              node.closest('[aria-label^="Your video" i], [aria-hidden=true]')) continue;
+          if (participantMuted(label)) return true;
+          // Bare mute glyphs only count inside the known remote tile, never in the toolbar.
+          if (!/^(microphone off|mic off|microphone muted|muted)$/i.test(label) || !lastRemote) continue;
+          var tile = lastRemote.parentElement;
+          for (var depth = 0; tile && depth < 3 && tile !== document.body; depth++, tile = tile.parentElement) {
+            if (tile.querySelectorAll('video').length !== 1 || (found.mic && tile.contains(found.mic.el))) break;
+            if (tile.contains(node)) return true;
+          }
+        }
+        return false;
+      }
       function kind(b) {
         var s = (b.label || b.text).toLowerCase();
         if (!s) return null;
         // "Your video, microphone on" is your own picture, not a button for the microphone.
-        if (/^your video/.test(s) || /^to enable/.test(s)) return null;
+        if (participantMuted(s) || /, (?:mic|microphone) on$/.test(s) || /^your video/.test(s) || /^to enable/.test(s)) return null;
         if (/\\b(end call|hang ?up|leave call|leave|end)\\b/.test(s)) return 'end';
         if (/^(start call|join call|join|start|call now)$/.test(s)) return 'start';
         if (/^(switch|flip|swap|reverse) (your )?camera$|^(switch to|use) (the )?(front|rear|back) camera$/.test(s)) return 'flip';
@@ -800,6 +825,7 @@ extension CallDesk {
                         return !v.paused && !v.muted && v.srcObject && v.srcObject.getAudioTracks &&
                           v.srcObject.getAudioTracks().some(function (t) { return !t.muted && t.readyState === 'live'; });
                       }),
+                      remoteMuted: !!found.end && remoteMuted(texts),
                       hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
                       hasVideo: !!found.video, video: cameraOn,
                       hasSpeaker: !!outs, speaker: outWant !== 'receiver',

@@ -848,7 +848,15 @@ final class GestureTests: XCTestCase {
         XCTAssertFalse(app.buttons["Camera settings"].exists)
         XCTAssertFalse(app.buttons["Switch camera"].exists)
         usleep(450_000)
-        shot("video-no-switch")
+        let badge = app.descendants(matching: .any)["remote-muted"].firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 4))
+        shot("video-remote-muted")
+        app.buttons["Camera off"].tap()
+        XCTAssertTrue(badge.waitForNonExistence(timeout: 5))
+        app.buttons["Mute"].tap()
+        XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: 4))
+        XCTAssertFalse(badge.exists)
+        shot("video-local-muted")
         app.buttons["End"].tap()
         XCTAssertTrue(call.waitForExistence(timeout: 5))
     }

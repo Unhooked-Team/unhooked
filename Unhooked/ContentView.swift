@@ -273,7 +273,8 @@ struct PopupWindow: View {
                         .padding(.bottom, 12)
                 }
             }
-            CallPreviewDragTarget(active: page.selfPreview, calls: model.calls)
+            CallPreviewDragTarget(active: page.selfPreview, calls: model.calls,
+                                  mutedPeer: page.remoteMuted && !fallback ? model.callPeer.displayName : nil)
         }
         .foregroundStyle(.white)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: page.remoteVideo)
@@ -341,12 +342,30 @@ struct PopupWindow: View {
 private struct CallPreviewDragTarget: View {
     let active: Bool
     let calls: CallDesk
+    let mutedPeer: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var left = false
     @State private var top = false
     @State private var translation = CGSize.zero
 
     var body: some View {
+        if let mutedPeer {
+            HStack(spacing: 7) {
+                Image(systemName: "mic.slash.fill").foregroundStyle(.white)
+                    .frame(width: 26, height: 26).background(Color.red, in: Circle())
+                Text(mutedPeer + " muted").font(.subheadline.weight(.semibold))
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            .padding(.leading, 6).padding(.trailing, 13).padding(.vertical, 6)
+            .background(.black.opacity(0.78), in: Capsule())
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("remote-muted")
+            .padding(.trailing, active && !left && !top ? 122 : 14)
+            .padding(.leading, active && left && !top ? 122 : 14)
+            .padding(.bottom, 110)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .allowsHitTesting(false)
+        }
         if active {
             GeometryReader { stage in
                 let size = stage.size
