@@ -121,6 +121,10 @@
       camera.addEventListener('click', function () {
         participant.setAttribute('aria-label', 'Other participant, microphone on');
       });
+      // A peer can end a call without closing the browser window.
+      doc.getElementById('mic').addEventListener('click', function () {
+        w.setTimeout(function () { stage.textContent = 'Call ended'; }, 5500);
+      });
       var gear = doc.createElement('div');
       gear.setAttribute('role', 'button');
       gear.innerHTML = '<svg aria-label="Settings" width="24" height="24"></svg>';
@@ -129,6 +133,18 @@
       settings.hidden = true;
       settings.innerHTML = '<h2>Call settings</h2><label>Camera <select><option>Front camera</option><option>Back camera</option></select></label> ' +
         '<button aria-label="Close settings">Close</button>';
+      // A settings change acts on the existing local track. Expose which side actually changed.
+      // Install in the popup's JS realm. The opener gets a different wrapper for the same track.
+      var mock = doc.createElement('script');
+      mock.textContent = `
+        const localTrack = document.querySelector('[aria-label^="Your video"] video').srcObject.getVideoTracks()[0];
+        let facing = 'user';
+        Object.defineProperty(localTrack, 'getSettings', {value: () => ({facingMode:facing})});
+        document.addEventListener('change', event => {
+          if (event.target.matches('select')) facing = event.target.selectedIndex ? 'environment' : 'user';
+        });
+      `;
+      doc.head.appendChild(mock);
       gear.onclick = function () { settings.hidden = false; };
       settings.querySelector('button').onclick = function () { settings.hidden = true; };
       stage.prepend(gear, settings);

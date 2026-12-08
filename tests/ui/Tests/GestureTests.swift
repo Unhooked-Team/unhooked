@@ -846,8 +846,19 @@ final class GestureTests: XCTestCase {
         app.buttons["Video call"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Fit video"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.buttons["Camera settings"].exists)
-        XCTAssertFalse(app.buttons["Switch camera"].exists)
-        usleep(450_000)
+        let flip = app.buttons["Switch camera"].firstMatch
+        XCTAssertTrue(flip.waitForExistence(timeout: 5))
+        let preview = app.buttons["Move self preview"].firstMatch
+        let start = preview.frame
+        flip.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Switch camera' AND value == 'Rear camera'")).firstMatch.waitForExistence(timeout: 5))
+        shot("video-rear-button")
+        preview.doubleTap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Switch camera' AND value == 'Front camera'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(preview.frame.midX, start.midX, accuracy: 1)
+        XCTAssertEqual(preview.frame.midY, start.midY, accuracy: 1)
+        XCTAssertFalse(app.webViews.staticTexts["Call settings"].firstMatch.exists)
+        shot("video-front-double-tap")
         let badge = app.descendants(matching: .any)["remote-muted"].firstMatch
         XCTAssertTrue(badge.waitForExistence(timeout: 4))
         shot("video-remote-muted")
@@ -857,7 +868,13 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: 4))
         XCTAssertFalse(badge.exists)
         shot("video-local-muted")
-        app.buttons["End"].tap()
+        app.buttons["Hide call"].tap()
+        let bar = app.buttons["Back to call"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 3))
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 10))
+        let ended = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Call ended · [0-9]+:[0-5][0-9]")).firstMatch
+        XCTAssertTrue(ended.waitForExistence(timeout: 2))
+        shot("video-peer-ended")
         XCTAssertTrue(call.waitForExistence(timeout: 5))
     }
 

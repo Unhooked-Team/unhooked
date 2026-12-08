@@ -83,6 +83,7 @@ struct CallPage: Equatable {
     var selfPreview = false
     var fitVideo = false
     var canFlipCamera = false
+    var rearCamera = false
     /// A short line from Instagram's page, such as "Calling..." or the call time. Empty when none was found.
     var status = ""
     var connectedAt: Date?
@@ -332,6 +333,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.selfPreview = body["selfPreview"] as? Bool ?? false
             page.fitVideo = body["fitVideo"] as? Bool ?? false
             page.canFlipCamera = body["canFlipCamera"] as? Bool ?? false
+            page.rearCamera = body["rearCamera"] as? Bool ?? false
             page.status = body["status"] as? String ?? ""
             page.updateClock(previous: model?.callPage.connectedAt, receivingAudio: body["receivingAudio"] as? Bool == true)
             if model?.callPage != page { model?.callPage = page }
@@ -347,6 +349,8 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             } else if page.canEnd, lastEvent != "The call is on." {
                 note("The call is on.")
             }
+        case "flipFailed":
+            model?.showToast("Camera switch unavailable")
         case "callDump":
             #if DEBUG
             // Testing aid: what Instagram's call page is made of (its buttons and short texts), kept in the
@@ -696,6 +700,7 @@ extension CallDesk {
       var videoTiles = [], videoParents = [];
       var seenVideoLayout = false, lastRemote, fitVideo = false;
 
+      var rearCamera = false;
       function mirrorPreview(video) {
         var tracks = video.srcObject && video.srcObject.getVideoTracks ? video.srcObject.getVideoTracks() : [];
         var track = tracks[0];
@@ -703,6 +708,7 @@ extension CallDesk {
         var switchLabel = found.flip ? found.flip.label || found.flip.text : '';
         var rear = facing === 'environment' || (!facing && (/\\b(back|rear)\\b/i.test(track && track.label || '') || /to front|use (the )?front/i.test(switchLabel)));
         video.toggleAttribute('data-unhooked-mirrored', !rear);
+        return rear;
       }
 
       // Restyle the original players in place. Leave group calls and ambiguous feeds on the old layout.
@@ -716,7 +722,7 @@ extension CallDesk {
         var active = connected && (knownRemote || waitingForRemote);
         var tiles = active ? (knownRemote ? remote.concat(own) : own) : [];
         var root = document.documentElement;
-        if (active && own.length === 1) mirrorPreview(own[0]);
+        if (active && own.length === 1) rearCamera = mirrorPreview(own[0]);
         if (active === root.hasAttribute('data-unhooked-video-layout') &&
             tiles.length === videoTiles.length && tiles.every(function (v, i) { return v === videoTiles[i]; })) {
           return active;
@@ -738,6 +744,7 @@ extension CallDesk {
               background: transparent !important; overflow: hidden !important;
             }
             html[data-unhooked-video-layout] body, html[data-unhooked-video-layout] body * { visibility: hidden !important; }
+            html[data-unhooked-video-layout] dialog::backdrop { background: transparent !important; }
             html[data-unhooked-video-layout] body *:not(video) { pointer-events: none !important; }
             html[data-unhooked-video-layout] [data-unhooked-video-parent] {
               transform: none !important; filter: none !important; perspective: none !important;
@@ -832,7 +839,7 @@ extension CallDesk {
                       videos: players.length, videoLayout: videoLayout, fitVideo: fitVideo,
                       remoteVideo: videoLayout && videoTiles.indexOf(lastRemote) >= 0,
                       selfPreview: videoLayout && videoTiles.some(function (v) { return v !== lastRemote; }),
-                      canFlipCamera: !!found.flip, status: statusLine(texts) };
+                      canFlipCamera: !!found.flip, rearCamera: rearCamera, status: statusLine(texts) };
         if (found.end && !window.__unhookedOutputs && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
           window.__unhookedOutputs = true;
           navigator.mediaDevices.enumerateDevices().then(function (list) {
@@ -878,7 +885,79 @@ extension CallDesk {
           try { players[i].setSinkId(outs[outWant]).catch(function () {}); } catch (e) {}
         }
       }
+      // Keep Instagram in charge of the outgoing stream. Never create a preview-only capture.
+      var switching = false;
+      function cameraSide(label) {
+        if (/\\b(front|user|facetime)\\b/i.test(label)) return 'user';
+        if (/\\b(back|rear|environment)\\b/i.test(label)) return 'environment';
+        return '';
+      }
+      async function pickCamera(gear) {
+        var dialog, close;
+        var dialogs = '[role="dialog"], dialog[open]';
+        if (Array.from(document.querySelectorAll(dialogs)).some(d => d.getClientRects().length)) return false;
+        gear.click();
+        try {
+          for (var n = 0; n < 12; n++) {
+            await new Promise(resolve => setTimeout(resolve, 80));
+            dialog = Array.from(document.querySelectorAll(dialogs)).find(d => d.getClientRects().length);
+            if (!dialog) continue;
+            close = dialog.querySelector('[aria-label="Close settings" i], [aria-label="Close" i]');
+            for (var select of dialog.querySelectorAll('select:not(:disabled)')) {
+              var current = cameraSide(select.selectedOptions[0]?.text || '');
+              if (!current) continue;
+              var target = Array.from(select.options).find(o => !o.disabled &&
+                cameraSide(o.text) === (current === 'user' ? 'environment' : 'user'));
+              if (!target || !/camera|video/i.test(select.parentElement.textContent + ' ' + select.getAttribute('aria-label'))) continue;
+              select.selectedIndex = target.index;
+              select.dispatchEvent(new Event('input', { bubbles: true }));
+              select.dispatchEvent(new Event('change', { bubbles: true }));
+              // A changed menu alone does not establish that the camera switched.
+              for (var attempt = 0; attempt < 12; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 150));
+                var preview = document.querySelector('video[data-unhooked-video-tile="self"]');
+                var source = preview?.srcObject?.getVideoTracks?.()[0];
+                if (!source) continue;
+                var side = source.getSettings?.().facingMode || cameraSide(source.label);
+                if (side && side === cameraSide(target.text)) return true;
+              }
+              throw new Error('No camera confirmation');
+            }
+          }
+          return false;
+        } finally {
+          if (dialog && dialog.getClientRects().length) {
+            if (close) (close.closest('button,[role="button"]') || close).click();
+            else gear.click();
+          }
+        }
+      }
+      async function switchCamera() {
+        if (switching) return;
+        switching = true;
+        try {
+          if (found.flip) { found.flip.el.click(); return; }
+          var self = document.querySelector('video[data-unhooked-video-tile="self"]');
+          if (!self || !found.end || (found.video && isOn(found.video) === false)) return;
+          var gear = document.querySelector('[aria-label="Settings" i], [aria-label="Call settings" i]')?.closest('button,[role="button"]');
+          if (gear && await pickCamera(gear)) return;
+          // Some engines can switch a live track. Request the exact side and check the result.
+          var track = self.srcObject?.getVideoTracks?.()[0];
+          var target = rearCamera ? 'user' : 'environment';
+          if (track && track.readyState === 'live' && track.applyConstraints && track.getSettings().facingMode) {
+            var constraints = Object.assign({}, track.getConstraints(), { facingMode: { exact: target } });
+            await track.applyConstraints(constraints);
+            if (track.getSettings().facingMode === target) return;
+          }
+          send({ type: 'flipFailed' });
+        } catch (_) {
+          send({ type: 'flipFailed' });
+        } finally {
+          setTimeout(function () { switching = false; read(); }, 350);
+        }
+      }
       window.__unhookedCall = function (what) {
+        if (what === 'flip') { read(); switchCamera(); return true; }
         if (what === 'fit') {
           fitVideo = !fitVideo;
           document.documentElement.toggleAttribute('data-unhooked-video-fit', fitVideo);

@@ -266,6 +266,10 @@ struct PopupWindow: View {
             }
             VStack {
                 header(fallback)
+                if model.toast == "Camera switch unavailable" {
+                    Text("Camera switch unavailable").font(.subheadline)
+                        .padding(12).background(.black.opacity(0.8), in: Capsule())
+                }
                 Spacer()
                 if !fallback {
                     CallBar(page: page, press: model.calls.press, end: hangUp)
@@ -313,8 +317,9 @@ struct PopupWindow: View {
                     tool(page.fitVideo ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left",
                          page.fitVideo ? "Fill video" : "Fit video") { model.calls.press("fit") }
                 }
-                if page.canFlipCamera && page.video == true {
+                if page.selfPreview || (page.canFlipCamera && page.video != false) {
                     tool("arrow.triangle.2.circlepath.camera", "Switch camera") { model.calls.press("flip") }
+                        .accessibilityValue(page.rearCamera ? "Rear camera" : "Front camera")
                 }
             }
         }
@@ -385,11 +390,13 @@ private struct CallPreviewDragTarget: View {
                             translation = .zero
                             move(stage, snap: true)
                         })
-                    .onTapGesture { next(stage) }
+                    .gesture(TapGesture(count: 2).onEnded { calls.press("flip") }
+                        .exclusively(before: TapGesture().onEnded { next(stage) }))
                     .accessibilityElement()
                     .accessibilityLabel("Move self preview")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction(.default) { next(stage) }
+                    .accessibilityAction(named: "Switch camera") { calls.press("flip") }
                     .position(center)
                     .onChange(of: stage.frame(in: .global), initial: true) { _, _ in move(stage, snap: false) }
             }
