@@ -1569,6 +1569,34 @@ enum GuardScript {
         })();
       }
 
+      // ---------------------------------------------------------------- login boxes for AutoFill
+
+      // iOS fills the username and the password together only when the page says which box is
+      // which. Instagram's login boxes do not, so AutoFill filled just one of them (W's phone,
+      // 8 Dec 2026). On the login pages the password box and the text box before it are labelled.
+      (function () {
+        function onLogin() {
+          return location.pathname === '/' || /^\/(accounts\/(login|onetap|two_factor)|challenge)/.test(location.pathname);
+        }
+        function label() {
+          if (!onLogin()) { return; }
+          var pass = document.querySelector('input[type="password"]');
+          if (!pass) { return; }
+          if (pass.getAttribute('autocomplete') !== 'current-password') { pass.setAttribute('autocomplete', 'current-password'); }
+          var all = Array.prototype.slice.call(document.querySelectorAll('input'));
+          for (var i = all.indexOf(pass) - 1; i >= 0; i--) {
+            var type = all[i].type;
+            if (type === 'text' || type === 'email' || type === 'tel') {
+              if (all[i].getAttribute('autocomplete') !== 'username') { all[i].setAttribute('autocomplete', 'username'); }
+              break;
+            }
+          }
+        }
+        function safeLabel() { try { label(); } catch (e) {} }
+        safeLabel();
+        setInterval(safeLabel, 800);
+      })();
+
       // ---------------------------------------------------------------- posts seen
 
       // Counts each feed post once, when at least half of it (or half the screen) has been in view.
