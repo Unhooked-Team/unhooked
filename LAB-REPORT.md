@@ -1,5 +1,26 @@
 # Unhooked lab report
 
+## Inbox and keyboard trials after backup1
+
+**Keep the inbox change in Debug for a phone trial. Leave Scroll while closing keyboard on.** All checks used local pages. No Instagram access, calls or saved settings changes.
+
+| Experiment | Files changed | How tested | Worked? | Keep |
+|---|---|---|---|---|
+| Inbox reveal (`d8ce82e`) | `GuardScript.swift`, `RuleStore.swift`, `SwipeBack.swift`, `guard-test.js`, `GestureTests.swift`, `dm.html` | On iPhone 17 Simulator, remove the chat and wait 340 ms before drawing the inbox. Compare 10 returns and 5 short cancellations per build. Also try both engines on the usual page. | Yes on the fixture. Early fades fell from 10/10 to 0/10. The app gesture cancelled 5/5 in both builds. | On an inbox return in Debug, wait for a visible element whose bounds match across 2 frames. Stop waiting at 600 ms, with the native 900 ms fallback. |
+| Keyboard comparison (`d87a871`) | `tests/guard-test.js`, `tests/ui/Tests/GestureTests.swift`, `tests/ui/pages/dm.html` | Per mode, 5 short scrolls, 5 sideways replies, 5 fast closes and 5 slow closes on the simulator. Five reversals before the strip per mode in the script harness. | Partly. Both had 10/10 intended closes, zero unintended closes and 5/5 replies. Only On kept the position reached during the long drag. | Keep On as default and retain both choices. No keyboard behaviour changed. |
+
+### Reading the timing
+
+The median fade began 290 ms before the list draw event in the baseline and 30 ms after it in the trial. Median time from back to list draw was 355 ms and 340 ms respectively. The 120 ms fade itself did not change. The picture lets taps through, but another back gesture waits for the fade to start. A stable placeholder could still fool the check. The system swipe completed its short drag at 18% on this run.
+
+The [baseline](tests/ui/out/run.XxUrSJ/results/) and [trial](tests/ui/out/run.8rtFOb/results/) logs are local and ignored by Git. The screenshot bursts showed the inbox in both builds. They missed the early interval. Event order measures when the page inserted rows and when the fade started. It cannot count blank display frames or prove time to the first successful tap. Check those on the phone before enabling this in Release.
+
+### Keyboard results
+
+In the separate position check, On moved from 118 to 309 points from the end and stayed at 309 after closing and reopening. Off moved from 128 to 319 before blur, then returned to 131 and reopened at 131. The held screenshots show the short drag moving the list immediately only with On. Check a reversal with a real finger on the phone. The script harness checks blur and cancellation only.
+
+All 109 script checks and 7 simulator tests passed. I inspected 38 screenshots including the baseline. To repeat, run `node tests/guard-test.js` and `sh tests/ui/run.sh testDelayedInboxBack testFixtureSwipeBackApp testFixtureSwipeBackSystem testKeyboardGesturesScrolling testKeyboardGesturesHolding testChatScrollThroughKeyboardDismissal testChatKeyboardDismissalWithoutScrolling`.
+
 ## Camera switch and the other side's mute (from Claude, after W's phone call on 8 Dec)
 
 W's phone call showed both did not work: no muted badge, and "Camera switch unavailable". His call dump explains why: Instagram's call page has no switch-camera button and its settings panel has no camera choice, and it shows no muted label for the other person (only for your own tile).
