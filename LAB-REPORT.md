@@ -1,5 +1,42 @@
 # Unhooked lab report
 
+## Live messages and performance audit
+
+**Keeping the list full height works on a local page.** It is worth testing with the real keyboard. The app still uses the original snapshot path. No product code or settings changed.
+
+| Experiment | Files changed | How tested | Worked? | Keep |
+|---|---|---|---|---|
+| Live rows (`b7681b7`) | `tests/ui/pages/live-list.html`, `tests/ui/Tests/GestureTests.swift` | Kept 40 rows in a full-height reverse list. Clipped it under a fixed header, shifted it up by 328 CSS pixels and slid it back with a simulated keyboard. | Partly. The oldest row initially stopped 328 pixels above the visible area. Adding 328 pixels of space at the old end restored it to 0. Mid-list, a row moved exactly 328 pixels and the distance from the end stayed 240. | Test this with a real focused editor in a local Debug fixture before trying Instagram. |
+| Page scans (`6a7d1b4`) | `tests/ui/pages/scan-audit.html`, `tests/ui/Tests/GestureTests.swift` | Counted document queries on 250 synthetic articles with the native bar on. Three windows of about 3 seconds each. | Yes for counts. No CPU, memory, power or dropped-frame measurement. | Cancel outdated banner checks first. Repeat these counts and check for banner flashes before shipping. |
+
+### Why the live approach needs more testing
+
+[SwipeBack.swift](Unhooked/SwipeBack.swift) currently shortens the web view once and animates a snapshot while WebKit lays out the new height. Rows can remain in the document outside the shortened scroll area. Keeping a node alive does not guarantee its pixels are ready. The saved picture can also stop matching after scrolling or a composer height change.
+
+The fixture keeps the viewport and list height constant. It changes the visible opening and moves the actual rows. It uses no copied text or snapshots. The header stays fixed. The [reverse list](https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollTop) needs extra scroll room at the top. Near the oldest row the offset must clamp when that room disappears.
+
+Next, keep the full web view behind the real keyboard on the fixture only. Measure the overlap, animate the list and input together, and check first and last rows, a growing draft, incoming rows, selection, rotation and interrupted dismissal. Record frames on a phone. Instagram can replace rows or containers while scrolling. Fall back if the live list cannot be identified safely.
+
+### What repeated in WebKit
+
+| Work counted | Idle | One unrelated change every 50 ms | 4 quick route changes |
+|---|---:|---:|---:|
+| Inbox link searches | 5 | 62 | 6 |
+| All-button queries | 5 | 5 | 35 |
+| Heading searches using XPath | 5 | 5 | 35 |
+
+The fixture has no site bar. Each change can trigger another search for it. The route trial changes history without loading pages. The 35 button scans visited up to 8,750 button entries. These counts show repeated work. They do not prove the cause of a visible hitch.
+
+| Priority | Code finding | Smallest useful change to test |
+|---|---|---|
+| 1 | [GuardScript](Unhooked/GuardScript.swift) schedules 8 banner checks over 2.6 seconds on each move alongside the 600 ms tick. Older checks survive later moves. | Cancel the old batch on navigation. Keep the early check and verify late banners still disappear. |
+| 2 | When the site bar is absent, the observer searches the document on unrelated updates. The route also starts up to 22 bar checks 45 ms apart. | Look in added branches for a bar link, keep the periodic fallback and verify rapid back, unread updates and the first visible frame. |
+| 3 | While typing, a second observer watches the entire body. It can schedule signature reads every 50 ms. Offset correction checks run for up to 240 ms on resize. | Observe the list and composer directly, with a replacement check. Count actual corrections before shortening that window. |
+| 4 | [CallDesk](Unhooked/CallDesk.swift) still schedules the unused sound probe twice per second in Release. Output discovery can repeat while either route is missing. | Limit diagnostic stats and device dumps to Debug. Allow one discovery at a time and retry on route change. Preserve camera tracking. No call was placed. |
+| 5 | Back history retains up to 8 pictures. A keyboard picture can be reused for up to 600 seconds. Ordinary scrolling does not request a picture on every touch. | Measure retained memory after navigation and on backgrounding before changing cache size. The reuse age check alone does not release memory. |
+
+Both iPhone 17 Simulator tests passed. I inspected all 4 [local captures](tests/ui/out/run.oWL1n7/results/). All 109 script checks passed. Repeat with `sh tests/ui/run.sh testLiveListGeometry testPageScanAudit` and `node tests/guard-test.js`. No live account or real keyboard was used in these trials.
+
 ## Inbox and keyboard trials after backup1
 
 **Keep the inbox change in Debug for a phone trial. Leave Scroll while closing keyboard on.** All checks used local pages. No Instagram access, calls or saved settings changes.
