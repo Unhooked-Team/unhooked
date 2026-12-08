@@ -620,27 +620,40 @@ extension CallDesk {
       if (window.__unhookedPCs) return;
       if (!window.opener && location.pathname.indexOf('/call') !== 0) return;
       window.__unhookedPCs = [];
-      window.__unhookedCams = [];
+      window.__unhookedErrors = [];
+      function note(text) {
+        var list = window.__unhookedErrors;
+        if (list.length < 30) list.push(String(text).slice(0, 200));
+      }
+      window.addEventListener('error', function (e) { note('error: ' + (e.message || e)); });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason; note('rejected: ' + (r && (r.name + ' ' + r.message) || r));
+      });
       var Original = window.RTCPeerConnection;
       if (Original) {
-        var Kept = function (a, b) {
-          var pc = arguments.length > 1 ? new Original(a, b) : new Original(a);
-          window.__unhookedPCs.push(pc);
-          return pc;
+        // A subclass, so the page's connections behave exactly as before; they are only kept in a list.
+        var Kept = class extends Original {
+          constructor() { super(...arguments); window.__unhookedPCs.push(this); }
         };
-        Kept.prototype = Original.prototype;
-        Object.setPrototypeOf(Kept, Original);
         window.RTCPeerConnection = Kept;
         if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = Kept;
       }
-      var media = navigator.mediaDevices;
-      if (media && media.getUserMedia) {
-        var ask = media.getUserMedia.bind(media);
-        media.getUserMedia = function (c) {
-          return ask(c).then(function (stream) {
-            if (stream.getVideoTracks().length) window.__unhookedCams.push(stream);
-            return stream;
-          });
+      // After a camera switch the page still holds its old track. Whatever it hands to a
+      // connection later is swapped for the newest camera track (see replaceCamera).
+      function newest(track) {
+        while (track && track.__unhookedNext) track = track.__unhookedNext;
+        return track;
+      }
+      var Sender = window.RTCRtpSender;
+      if (Sender && Sender.prototype.replaceTrack) {
+        var replace = Sender.prototype.replaceTrack;
+        Sender.prototype.replaceTrack = function (track) { return replace.call(this, newest(track)); };
+      }
+      if (Original && Original.prototype.addTrack) {
+        var add = Original.prototype.addTrack;
+        Original.prototype.addTrack = function (track) {
+          var rest = Array.prototype.slice.call(arguments, 1);
+          return add.apply(this, [newest(track)].concat(rest));
         };
       }
     })();
@@ -874,11 +887,14 @@ extension CallDesk {
         }
         var t = Date.now();
         if (packets !== heard.packets) { heard.packets = packets; heard.since = t; }
-        var stalled = tracks > 0 && t - heard.since > 1500;
-        var silent = tracks > 0 && (trackMuted || stalled);
+        // (A muted receiving track says nothing: Instagram keeps a spare one muted all call long.
+        // Packets that stop for 2 s mean the other side stopped sending.)
+        var together = /\\+ ?1 other|2 people/i.test(shortTexts(20).join(' '));
+        var stalled = together && tracks > 0 && t - heard.since > 2000;
+        var silent = stalled;
         var info = JSON.stringify({ tracks: tracks, trackMuted: trackMuted, stalled: stalled,
                                     level: level === null ? null : Math.round(level * 1000) / 1000 });
-        if (RECORD && (silent !== heard.silent || (info !== heard.info && t - (heard.logged || 0) > 3000))) {
+        if (RECORD && (silent !== heard.silent || (info !== heard.info && t - (heard.logged || 0) > 1000))) {
           heard.logged = t;
           send({ type: 'callDump', json: JSON.stringify({ heard: JSON.parse(info), silent: silent }) });
         }
@@ -934,11 +950,11 @@ extension CallDesk {
             videos: Array.prototype.map.call(all, function (v) { var q = v.getBoundingClientRect(); return { vw: v.videoWidth, vh: v.videoHeight, muted: v.muted, paused: v.paused,
               x: Math.round(q.left), y: Math.round(q.top), w: Math.round(q.width), h: Math.round(q.height) }; }),
             audios: document.querySelectorAll('audio').length, texts: texts.slice(0, 40),
-            labels: Array.from(new Set(Array.from(document.querySelectorAll('[aria-label], [title], img[alt]')).filter(function (n) {
-              return n.getClientRects().length; }).map(function (n) {
+            errors: (window.__unhookedErrors || []).slice(-10),
+            labels: Array.from(new Set(Array.from(document.querySelectorAll('[aria-label], [title], img[alt]')).map(function (n) {
               return (n.getAttribute('aria-label') || n.getAttribute('title') || n.getAttribute('alt') || '').trim().slice(0, 60); })
               .filter(function (l) { return l; }))).slice(0, 60) };
-          var dumpKey = JSON.stringify([page.path, page.buttons.map(function (b) { return b.label + '|' + b.text; }), page.videos.length, page.texts, page.labels]);
+          var dumpKey = JSON.stringify([page.path, page.buttons.map(function (b) { return b.label + '|' + b.text; }), page.videos.length, page.texts, page.labels, page.errors]);
           if (dumpKey !== lastDump) { lastDump = dumpKey; send({ type: 'callDump', json: JSON.stringify(page) }); }
         }
       }
@@ -1041,7 +1057,7 @@ extension CallDesk {
           stream = await navigator.mediaDevices.getUserMedia({ video: want, audio: false });
         } catch (first) {
           // Some iPhones will not open the second camera while the first one is still running.
-          old.__unhookedStop ? old.__unhookedStop() : old.stop();
+          (old.__unhookedStop || old.stop.bind(old))();
           stream = await navigator.mediaDevices.getUserMedia({ video: want, audio: false });
         }
         var fresh = stream.getVideoTracks()[0];
@@ -1050,23 +1066,24 @@ extension CallDesk {
         for (var i = 0; i < senders.length; i++) {
           if (senders[i].track === old) await senders[i].replaceTrack(fresh);
         }
-        var holders = Array.from(document.querySelectorAll('video')).map(function (v) { return v.srcObject; })
-          .concat(window.__unhookedCams || []);
-        holders.forEach(function (st) {
+        Array.from(document.querySelectorAll('video')).forEach(function (v) {
+          var st = v.srcObject;
           if (st && st.getVideoTracks && st.getVideoTracks().indexOf(old) >= 0) { st.removeTrack(old); st.addTrack(fresh); }
         });
-        // The page still holds the old track. Pass what it does to it on to the new one.
+        // The page still holds the old track and does not know about the new one. What it does to
+        // the old one is passed on: camera off ("enabled"), hang up and camera off ("stop"), and
+        // handing it to a connection again (earlyScript swaps it for the newest).
         var stopOld = old.__unhookedStop || old.stop.bind(old);
-        var stopFresh = fresh.stop.bind(fresh);
-        fresh.__unhookedStop = stopFresh;
+        fresh.__unhookedStop = fresh.stop.bind(fresh);
+        old.__unhookedNext = fresh;
         old.stop = function () { fresh.stop(); stopOld(); };
         try {
           Object.defineProperty(old, 'enabled', { configurable: true,
             get: function () { return fresh.enabled; }, set: function (v) { fresh.enabled = v; } });
+          Object.defineProperty(old, 'readyState', { configurable: true, get: function () { return fresh.readyState; } });
         } catch (e) {}
-        // A track stopped by a script does not tell the page it ended, so this is quiet.
+        // The old camera is let go without telling the page (a script stop raises no "ended").
         stopOld();
-        old.__unhookedStop = function () {};
         rearCamera = target === 'environment';
         send({ type: 'flipLog', how: 'replaceTrack', to: target, senders: senders.length });
         return true;

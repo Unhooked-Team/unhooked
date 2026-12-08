@@ -12,6 +12,10 @@ W's phone call showed both did not work: no muted badge, and "Camera switch unav
 
 Simulator: testCallOut, testVideoCallInApp, testVideoWithoutSwitch, testCallFallback pass; page script tests pass; Debug device build succeeds. The simulator has no camera and no real connection, so neither change could be tried there.
 
+Second phone call (8 Dec, 12:17): the switch worked (5 switches in the log). Two problems, fixed in the next commit:
+- Camera on from an audio call no longer worked, and off then on broke. Likely cause: the first version wrapped `getUserMedia` and the connection constructor in a plain function. Now the connection is a real subclass, `getUserMedia` is not touched, the old track is no longer reported as ended (its `readyState` follows the new one), and whatever the page hands to a connection later is swapped for the newest camera track (`replaceTrack` and `addTrack` patched). Page errors now go into the dump.
+- The badge showed all call long: Instagram keeps a spare incoming audio track that is muted the whole time. That rule is gone; only "no sound packets for 2 s, with 2 people in the call" is left. His dump also showed the other person's tile label, "GA's video, camera off", so the label for a muted microphone probably follows the same pattern; the dump now also lists hidden labels to find it.
+
 
 ## Phone follow-up
 
