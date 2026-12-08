@@ -1,0 +1,65 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:17px -apple-system;background:white;color:black}
+header,footer{height:52px;padding:14px;background:#eef}
+#clip{overflow:hidden;height:calc(100dvh - 104px)}
+#list{height:100%;display:flex;flex-direction:column-reverse;overflow:auto}
+.row{flex:none;height:48px;padding:12px;border-bottom:1px solid #ddd}
+#space{flex:none;height:0}
+#keyboard{height:328px;background:#ccd;padding:20px;text-align:center}
+</style>
+<header>Live list</header>
+<div id="clip"><div id="list"></div></div>
+<footer>Message</footer>
+<div id="keyboard">Simulated keyboard</div>
+<script>
+// Isolate scroll geometry from the app's resize and snapshot animation.
+const list = document.querySelector('#list'), clip = document.querySelector('#clip');
+const say = text => webkit.messageHandlers.unhooked.postMessage({type:'testLog',text});
+for(let i=40;i;i--){
+  const row = document.createElement('div');
+  row.className='row';
+  row.textContent='Message '+i;
+  list.append(row);
+}
+const oldest=list.lastElementChild, space=document.createElement('div');
+space.id='space';
+list.append(space);
+const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
+const next=()=>new Promise(resolve=>document.querySelector('header').onclick=resolve);
+async function run(){
+  const height=list.clientHeight;
+  list.style.height=height+'px';
+  clip.style.height=(height-328)+'px';
+  list.style.transform='translateY(-328px)';
+  list.scrollTop=-list.scrollHeight;
+  await wait(300);
+  const gap=()=>Math.round(oldest.getBoundingClientRect().top-clip.getBoundingClientRect().top);
+  say('oldest without spacer='+gap());
+  space.style.height='328px';
+  list.scrollTop=-list.scrollHeight;
+  await wait(300);
+  say('oldest with spacer='+gap());
+  await next();
+  list.scrollTop=-240;
+  await wait(300);
+  const anchor=list.children[5], before=anchor.getBoundingClientRect().top;
+  await next();
+  // Slide the live list and composer together. Keep the header fixed.
+  clip.style.height=height+'px';
+  const footer=document.querySelector('footer');
+  footer.style.transform='translateY(-328px)';
+  document.querySelector('#keyboard').style.transform='translateY(-328px)';
+  await wait(50);
+  for(const el of [list,footer,document.querySelector('#keyboard')]){
+    el.style.transition='transform 300ms linear';
+    el.style.transform='translateY(0)';
+  }
+  await wait(450);
+  space.style.height='0';
+  await wait(100);
+  say('row movement='+Math.round(anchor.getBoundingClientRect().top-before)+' offset='+Math.round(-list.scrollTop));
+}
+setTimeout(run,500);
+</script>

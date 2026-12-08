@@ -99,6 +99,21 @@ final class GestureTests: XCTestCase {
         return lastMessage
     }
 
+    func testLiveListGeometry() throws {
+        launch("live-list", page: "live-list.html", path: "/direct/t/123/", wait: 4)
+        shot("live-list-oldest")
+        app.staticTexts["Live list"].firstMatch.tap()
+        sleep(1)
+        shot("live-list-short")
+        app.staticTexts["Live list"].firstMatch.tap()
+        sleep(1)
+        shot("live-list-full")
+        let log = try String(contentsOfFile: "\(out)/live-list.log", encoding: .utf8)
+        XCTAssertTrue(log.contains("oldest without spacer=-328"))
+        XCTAssertTrue(log.contains("oldest with spacer=0"))
+        XCTAssertTrue(log.contains("row movement=328 offset=240"))
+    }
+
     func testPageWatchdog() {
         let log = URL(fileURLWithPath: "\(out)/page-watchdog.log")
         launch("page-watchdog", page: "page-watchdog.html", path: "/watchdog/", extra: ["-watchPageTrace", "YES"], wait: 0)
