@@ -26,7 +26,31 @@
     if (!w) { document.title = 'blocked'; return; }
     setTimeout(function () {
       w.document.open(); w.document.write(CALL_PAGE.replace('KIND', kind)); w.document.close();
-      if (kind === 'video') w.document.getElementById('go').addEventListener('click', function () { showVideo(w); });
+      // Simulate devices only inside this empty local window. No capture or audio hardware.
+      Object.defineProperty(w.navigator, 'mediaDevices', {value: {enumerateDevices: async () =>
+        ['Speaker', 'Receiver'].map(label => ({kind:'audiooutput', label, deviceId:label}))}});
+      w.HTMLMediaElement.prototype.setSinkId = async function (id) {
+        Object.defineProperty(this, 'sinkId', {value:id, configurable:true});
+      };
+      w.document.getElementById('go').addEventListener('click', function () {
+        var clock = w.document.getElementById('clock');
+        clock.textContent = kind === 'incoming' ? 'Connecting...' : 'Ringing...';
+        w.setTimeout(function () { clock.textContent = 'Connecting...'; }, 3000);
+        w.setTimeout(function () {
+          var elapsed = 0;
+          function tick() { clock.textContent = '0:' + String(elapsed++).padStart(2, '0'); }
+          tick();
+          w.setInterval(tick, 1000);
+          if (kind === 'video') showVideo(w);
+          else {
+            var camera = w.document.createElement('button');
+            camera.setAttribute('aria-label', 'Turn on camera');
+            camera.textContent = 'Camera';
+            camera.onclick = function () { camera.remove(); showVideo(w); };
+            w.document.getElementById('live').append(camera, w.document.createElement('audio'));
+          }
+        }, 6000);
+      });
     }, 300);
   }
   function showVideo(w) {
