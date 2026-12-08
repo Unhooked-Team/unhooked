@@ -103,6 +103,7 @@ struct ActiveRules: Codable {
     var ownBar: Bool
     /// A call button is added to the top of a chat.
     var callButton: Bool
+    var scrollWhileClosingKeyboard: Bool
     /// Messages only: the app opens on the messages list, and the feed and search are closed.
     var messagesOnly: Bool
     /// Your own profile's address and picture as last seen, so the bottom bar has them on pages
@@ -167,6 +168,11 @@ final class RuleStore {
     var systemSwipe: Bool {
         get { defaults.bool(forKey: "extra.systemSwipe") }
         set { defaults.set(newValue, forKey: "extra.systemSwipe") }
+    }
+
+    var scrollWhileClosingKeyboard: Bool {
+        get { defaults.object(forKey: "extra.scrollWhileClosingKeyboard") == nil || defaults.bool(forKey: "extra.scrollWhileClosingKeyboard") }
+        set { defaults.set(newValue, forKey: "extra.scrollWhileClosingKeyboard") }
     }
 
     /// The app draws the bottom bar itself, so it answers a tap at once and is there in the messages list too.
@@ -322,6 +328,8 @@ final class RuleStore {
                                 debug: defaults.bool(forKey: "extra.scrollReadout"),
                                 ownBar: defaults.object(forKey: "extra.ownBar") == nil ? true : defaults.bool(forKey: "extra.ownBar"),
                                 callButton: defaults.bool(forKey: "extra.callsBeta"),
+                                scrollWhileClosingKeyboard: defaults.object(forKey: "extra.scrollWhileClosingKeyboard") == nil
+                                    || defaults.bool(forKey: "extra.scrollWhileClosingKeyboard"),
                                 messagesOnly: defaults.bool(forKey: "extra.messagesOnly")
                                     || defaults.string(forKey: "limit.messagesOnlyDay") == UsageTracker.today,
                                 profilePath: useSavedProfile ? (defaults.string(forKey: "bar.profilePath") ?? "") : "",

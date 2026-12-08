@@ -1099,12 +1099,11 @@ enum GuardScript {
       document.addEventListener('touchcancel', function () { endPull(false); }, { passive: true, capture: true });
 
       // ---------------------------------------------------------------- keyboard: swipe down to put it away
-      // Dragging the messages all the way down into the keyboard is handled by the app (the keyboard
-      // follows the finger). Here: a swipe down that starts on the strip you type in, or starts
-      // anywhere above it and reaches it, ends the typing, which puts the keyboard away. You do not
-      // have to hit the box exactly, and you do not have to get down to the keyboard itself.
+      // Let WebKit scroll the messages for the whole drag. A downward gesture closes the keyboard
+      // if it starts on the composer or reaches it from above. Keep the list where the drag left it.
+      var scrollWhileClosingKeyboard = rules.scrollWhileClosingKeyboard !== false;
       var boxDrag = null;
-      var typingDragHoldDistance = 64;
+      var legacyClose = null;
       // The whole strip the box sits in: the box and the buttons beside it. null when nothing is being typed.
       function typingStrip() {
         var el = document.activeElement;
@@ -1119,65 +1118,52 @@ enum GuardScript {
         var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
         var strip = touch ? typingStrip() : null;
         boxDrag = null;
+        settlingKeyboardScroll = null;
+        // A new gesture takes precedence over a pending position from the last dismissal.
+        if (keyboardScrollAnchor && keyboardScrollAnchor.direction > 0) { keyboardScrollAnchor = null; }
         if (!strip) { return; }
         var onStrip = !!(strip.contains && strip.contains(event.target));
         var top = strip.getBoundingClientRect().top;
-        if (onStrip || (typeof top === 'number' && touch.clientY < top)) {
-          boxDrag = { x: touch.clientX, y: touch.clientY, onStrip: onStrip, top: top,
-                      near: !onStrip && typeof top === 'number' && touch.clientY >= top - typingDragHoldDistance,
-                      list: sigList, left: sigList && sigList.isConnected ? leftOf(sigList) : 0 };
+        if (onStrip || touch.clientY < top) {
+          boxDrag = { x: touch.clientX, y: touch.clientY, onStrip: onStrip, top: top, editor: document.activeElement };
+          if (!scrollWhileClosingKeyboard && !onStrip) {
+            boxDrag.near = touch.clientY >= top - 64;
+            boxDrag.list = sigList;
+            if (sigList && sigList.isConnected) { boxDrag.distance = distanceFromEnd(sigList, upsideDown(sigList)); }
+          }
         }
       }, { passive: true, capture: true });
-      // How far a list is from its end, and putting it that far from its end.
-      function leftOf(list) { return upsideDown(list) ? Math.abs(list.scrollTop) : list.scrollHeight - list.clientHeight - list.scrollTop; }
-      function setLeft(list, left) { list.scrollTop = upsideDown(list) ? -left : list.scrollHeight - list.clientHeight - left; }
-      function closeTyping() {
-        if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); }
-      }
-      // Closing the keyboard and scrolling the chat are told apart like this:
-      //  - a swipe down on the strip closes (nothing scrolls there anyway);
-      //  - a touch that begins close above the strip (64 points) and goes down is on its way to the
-      //    strip: the list is held still from the first moment, and reaching the strip closes. Should
-      //    the finger lift before it gets there, it was a short scroll after all and the list makes it then;
-      //  - a touch that begins further up scrolls the list as always. Only if it comes all the way
-      //    down to the strip does it close, and the list is put back where it stood first.
       document.addEventListener('touchmove', function (event) {
         var d = boxDrag;
         if (!d) { return; }
-        var touch = event.touches && event.touches[0];
-        if (!touch) { boxDrag = null; return; }
+        var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+        if (!touch || document.activeElement !== d.editor) { boxDrag = null; return; }
         var dy = touch.clientY - d.y, dx = Math.abs(touch.clientX - d.x);
-        d.lastY = touch.clientY;
         if (d.near && !d.decided) {
           d.decided = true;
           if (!(dy > 0 && dy >= dx)) { boxDrag = null; return; }
           d.held = !!event.cancelable;
         }
-        if (d.held && event.cancelable && event.preventDefault) { event.preventDefault(); }
+        if (d.held && event.cancelable) { event.preventDefault(); }
+        d.lastY = touch.clientY;
         if (dy <= 28 || dy <= dx * 1.5) { return; }
         // From above, the finger has to come down to the strip (a little before it is enough).
         if (!d.onStrip && touch.clientY < d.top - 14) { return; }
         boxDrag = null;
-        if (!d.onStrip && !d.held && d.list && d.list.isConnected && Math.abs(leftOf(d.list) - d.left) > 1) {
-          setLeft(d.list, d.left);
-          sigLast = sigNow();
-          tellApp({ type: 'typingSig', sig: sigLast });
-          // The keyboard goes once the list shows in its old place (the app takes a picture of it).
-          var later = window.requestAnimationFrame || function (f) { setTimeout(f, 16); };
-          later(function () { later(closeTyping); });
-          return;
-        }
-        closeTyping();
-      }, { passive: false, capture: true });
-      function dragOver() {
+        if (!scrollWhileClosingKeyboard && d.distance !== undefined) { legacyClose = d; }
+        // The native animation may reuse a snapshot. Send the actual position before it starts.
+        sigCheck();
+        if (d.editor.blur) d.editor.blur();
+      }, { passive: scrollWhileClosingKeyboard, capture: true });
+      function stopBoxDrag() {
         var d = boxDrag;
         boxDrag = null;
-        if (!d || !d.held || !d.list || !d.list.isConnected || !d.lastY) { return; }
+        if (!d || !d.held || !d.list || !d.list.isConnected || !d.list.scrollBy) return;
         var moved = d.lastY - d.y;
-        if (moved > 6 && d.list.scrollBy) { d.list.scrollBy({ top: -moved, behavior: 'smooth' }); }
+        if (moved > 6) { d.list.scrollBy({ top: -moved, behavior: 'smooth' }); }
       }
-      document.addEventListener('touchend', dragOver, { passive: true, capture: true });
-      document.addEventListener('touchcancel', dragOver, { passive: true, capture: true });
+      document.addEventListener('touchend', stopBoxDrag, { passive: true, capture: true });
+      document.addEventListener('touchcancel', stopBoxDrag, { passive: true, capture: true });
 
       // A box is tapped to type in: tell the app where it sits. With the box at the bottom of the page
       // and a list of messages above it that stands at its end, the app lets the messages glide up
@@ -1197,17 +1183,45 @@ enum GuardScript {
       }
       // A list that is filled from the bottom up counts its place from the bottom.
       function upsideDown(list) { return getComputedStyle(list).flexDirection === 'column-reverse'; }
+      function distanceFromEnd(list, reversed) {
+        return Math.max(0, reversed ? -list.scrollTop : list.scrollHeight - list.clientHeight - list.scrollTop);
+      }
       function keepAtEnd() {
         if (!endList || !endList.isConnected) { return; }
-        endList.scrollTop = upsideDown(endList) ? 0 : endList.scrollHeight;
+        endList.scrollTop = endList.scrollHeight;
       }
       // While a box is typed in, the app keeps a picture of the chat as it stood before the keyboard
       // came up, and shows it again when the keyboard goes. The picture is only right while the chat
       // has not changed, so the page says when it has: how long the list is, how tall the strip is.
       var sigList = null, sigStrip = null, sigLast = '', sigDue = false, sigWatch = null;
+      var keyboardScrollAnchor = null;
+      var settlingKeyboardScroll = null;
+      function keepKeyboardScroll(list, reversed, direction, distance) {
+        keyboardScrollAnchor = { list: list, reversed: reversed, direction: direction, distance: distance,
+                                 height: window.innerHeight, path: location.pathname };
+      }
+      function restoreKeyboardScroll(anchor) {
+        var list = anchor.list;
+        var max = Math.max(0, list.scrollHeight - list.clientHeight);
+        var distance = Math.min(max, anchor.distance);
+        var target = anchor.reversed ? -distance : max - distance;
+        list.scrollTop = target;
+        if (!window.requestAnimationFrame) return;
+        // A pending native pan can still write an offset after the resize event. Settle underneath
+        // the keyboard animation, and give the list back as soon as the user begins another drag.
+        settlingKeyboardScroll = anchor;
+        var until = Date.now() + 240;
+        function settle() {
+          if (settlingKeyboardScroll !== anchor || !list.isConnected || location.pathname !== anchor.path) return;
+          if (Math.abs(list.scrollTop - target) > 1) { list.scrollTop = target; }
+          if (Date.now() < until) { window.requestAnimationFrame(settle); }
+          else { settlingKeyboardScroll = null; }
+        }
+        window.requestAnimationFrame(settle);
+      }
       function sigNow() {
         if (!sigList || !sigList.isConnected || !sigStrip || !sigStrip.getBoundingClientRect) { return ''; }
-        var left = upsideDown(sigList) ? Math.abs(sigList.scrollTop) : sigList.scrollHeight - sigList.clientHeight - sigList.scrollTop;
+        var left = distanceFromEnd(sigList, upsideDown(sigList));
         return sigList.scrollHeight + ':' + Math.round(sigStrip.getBoundingClientRect().height) + ':' + Math.round(left);
       }
       function sigSoon() {
@@ -1236,6 +1250,9 @@ enum GuardScript {
       }
       document.addEventListener('focusin', function (event) {
         endList = null;
+        keyboardScrollAnchor = null;
+        settlingKeyboardScroll = null;
+        legacyClose = null;
         if (!isTyping(event.target)) { return; }
         var strip = typingStrip();
         if (!strip) { return; }
@@ -1243,16 +1260,28 @@ enum GuardScript {
         var info = { type: 'typing', stripBottom: box.bottom, height: window.innerHeight, listTop: -1, atEnd: false, sig: '', upside: false };
         var list = box.top > 60 ? listAbove(strip) : null;
         if (list) {
-          var left = upsideDown(list) ? Math.abs(list.scrollTop) : list.scrollHeight - list.clientHeight - list.scrollTop;
+          info.upside = upsideDown(list);
+          var left = distanceFromEnd(list, info.upside);
           info.listTop = Math.max(0, list.getBoundingClientRect().top);
           info.atEnd = left < 4;
-          if (info.atEnd) { endList = list; }
-          info.upside = upsideDown(list);
+          if (info.upside) { keepKeyboardScroll(list, true, -1, left); }
+          else if (info.atEnd) { endList = list; }
           info.sig = watchList(list, strip);
         }
         tellApp(info);
       }, true);
-      document.addEventListener('focusout', function () { endList = null; watchList(null, null); }, true);
+      document.addEventListener('focusout', function (event) {
+        if (isTyping(event.target) && sigList && sigList.isConnected) {
+          var reversed = upsideDown(sigList);
+          var start = legacyClose && legacyClose.list === sigList ? legacyClose.distance : undefined;
+          if (reversed || start !== undefined) {
+            keepKeyboardScroll(sigList, reversed, 1, start === undefined ? distanceFromEnd(sigList, reversed) : start);
+          }
+        }
+        legacyClose = null;
+        endList = null;
+        watchList(null, null);
+      }, true);
 
       // The app ends the page where the keyboard begins, so the page gets shorter when the keyboard
       // comes up. A box that was in sight when it was tapped may then lie below the edge (a box in the
@@ -1262,6 +1291,15 @@ enum GuardScript {
       window.addEventListener('resize', function () {
         var shorter = window.innerHeight < heightBefore - 1;
         heightBefore = window.innerHeight;
+        if (keyboardScrollAnchor && (!keyboardScrollAnchor.list.isConnected || keyboardScrollAnchor.path !== location.pathname)) {
+          keyboardScrollAnchor = null;
+        }
+        if (keyboardScrollAnchor && (window.innerHeight - keyboardScrollAnchor.height) * keyboardScrollAnchor.direction > 100) {
+          var anchor = keyboardScrollAnchor;
+          keyboardScrollAnchor = null;
+          // WebKit may hold the top edge in place on resize. The chat animation follows the composer.
+          restoreKeyboardScroll(anchor);
+        }
         if (!shorter) { return; }
         if (endList) {
           keepAtEnd();

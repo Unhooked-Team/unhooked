@@ -7,6 +7,7 @@ const file = JSON.parse(rules);
 function resolve(overrides) {
   overrides = overrides || {};
   const active = { home: file.home, hide: [], pages: [], hideFixedWithText: [], hideArticlesWithText: [], blockPaths: [], dropFeedItems: [], hideGroupsWithHeading: [], feedEndNote: null, dmReels: 'one', settingsButton: file.settingsButton, greyscale: !!overrides.greyscale, debug: !!overrides.debug, ownBar: !!overrides.ownBar, callButton: !!overrides.callButton };
+  active.scrollWhileClosingKeyboard = overrides.scrollWhileClosingKeyboard !== false;
   file.blocks.forEach(b => {
     const on = b.locked ? true : (b.id in overrides ? overrides[b.id] : b.default);
     if (!on) return;
@@ -396,8 +397,8 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
 
 // 18. keyboard: a flick down on the message box ends the typing
 {
-  function typing(active) {
-    const r = run('/direct/t/123/');
+  function typing(active, scrollWhileClosingKeyboard = true) {
+    const r = run('/direct/t/123/', { scrollWhileClosingKeyboard });
     let blurred = 0;
     let prevented = 0;
     const strip = { parentElement: null, getBoundingClientRect: () => ({ width: 400, top: 690, bottom: 746 }), contains: t => t === box };
@@ -432,7 +433,13 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   check('keyboard: a short down drag 90 points above the box scrolls as the finger moves', k.prevented() === 0 && k.blurred() === 0);
   k = typing(true);
   k.startAbove(150, 645); k.moveAbove(150, 670); k.moveAbove(150, 680);
-  check('keyboard: a down drag 45 points above the box holds the list and closes at the strip', k.prevented() === 2 && k.blurred() === 1);
+  check('keyboard: a down drag close to the box scrolls naturally and closes at the strip', k.prevented() === 0 && k.blurred() === 1);
+  k = typing(true, false);
+  k.startAbove(150, 645); k.moveAbove(150, 670); k.moveAbove(150, 680);
+  check('keyboard: the earlier Lab mode holds a near drag and closes at the strip', k.prevented() === 2 && k.blurred() === 1);
+  k = typing(true, false);
+  k.start(150, 710); k.move(152, 745);
+  check('keyboard: a drag on the composer also closes in the earlier Lab mode', k.blurred() === 1);
   k = typing(true);
   k.startAbove(150, 660); k.moveAbove(152, 640); k.moveAbove(150, 600);
   check('keyboard: a swipe up over the messages does not', k.blurred() === 0);

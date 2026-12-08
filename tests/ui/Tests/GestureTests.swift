@@ -454,6 +454,72 @@ final class GestureTests: XCTestCase {
         shot("keyboard-swipe-down-5-slow-close")
     }
 
+    func testChatScrollThroughKeyboardDismissal() {
+        chatScrollThroughKeyboardDismissal("chat-scroll-dismiss", scrolls: true)
+    }
+
+    func testChatKeyboardDismissalWithoutScrolling() {
+        chatScrollThroughKeyboardDismissal("chat-close-without-scroll", scrolls: false)
+    }
+
+    private func chatScrollThroughKeyboardDismissal(_ name: String, scrolls: Bool) {
+        let mode = scrolls ? [] : ["-extra.scrollWhileClosingKeyboard", "NO"]
+        launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1",
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES"] + mode)
+        guard openFixtureChat() != nil else { return }
+        let log = URL(fileURLWithPath: "\(out)/\(name).log")
+        func offset() -> Int? {
+            let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            return text.components(separatedBy: "chat offset=").dropFirst().last
+                .flatMap { Int($0.prefix(while: { $0.isNumber || $0 == "-" })) }
+        }
+
+        point(0.4, 0.925).tap()
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else { XCTFail("The local composer did not focus"); return }
+        shot("\(name)-0-before-short-drag")
+        drag(from: (0.50, 0.488), to: (0.50, 0.516), picture: "\(name)-0-short-drag-held", velocity: 150)
+        XCTAssertTrue(keyboard.exists)
+        drag(from: (0.50, 0.30), to: (0.50, 0.43), hold: 0.35, velocity: 150)
+        guard let before = offset(), before > 30 else { XCTFail("The local list did not move to older messages"); return }
+        shot("\(name)-1-before")
+
+        drag(from: (0.50, 0.30), to: (0.50, 0.59), hold: 0.25, velocity: 150)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        shot("\(name)-2-after")
+        guard let after = offset() else { XCTFail("The fixture did not report its final offset"); return }
+        if scrolls {
+            XCTAssertGreaterThan(after, before + 50, "Dismissing should keep the place reached by the drag")
+        } else {
+            XCTAssertLessThan(abs(after - before), 20, "The earlier gesture should close at the original position")
+        }
+
+        point(0.4, 0.925).tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        usleep(650_000)
+        shot("\(name)-3-reopened")
+        XCTAssertLessThan(abs((offset() ?? 0) - after), 20, "Reopening should keep the same place in the chat")
+    }
+
+    func testKeyboardCloseLabSwitch() {
+        launch("keyboard-close-lab", page: "plain.html", extra: ["-openSettings", "YES"], wait: 0)
+        let lab = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lab")).firstMatch
+        guard lab.waitForExistence(timeout: 10) else { XCTFail("Lab missing from settings"); return }
+        lab.tap()
+        let toggle = app.switches["Scroll while closing keyboard"]
+        if !toggle.isHittable { app.swipeUp() }
+        guard toggle.isHittable, let original = toggle.value as? String else {
+            XCTFail("Keyboard close switch missing from the Lab")
+            return
+        }
+        let control = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        control.tap()
+        XCTAssertEqual(toggle.value as? String, original == "1" ? "0" : "1")
+        shot("keyboard-close-lab-1-switched")
+        control.tap()
+        XCTAssertEqual(toggle.value as? String, original)
+    }
+
     private func keyboardRun(_ p: String, log: String, system: Bool) {
         DebugMark.path = "\(out)/\(log).log"
         launch(log, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"] + (system ? systemSwipe : []), wait: 4)

@@ -43,6 +43,14 @@ struct LabView: View {
             }
 
             Section {
+                Toggle("Scroll while closing keyboard", isOn: toggle(\.scrollWhileClosingKeyboard))
+            } header: {
+                Text("Keyboard")
+            } footer: {
+                Text("On keeps the position reached by the swipe. Off uses the earlier gesture and keeps the position where the swipe began.")
+            }
+
+            Section {
                 Toggle("Bare mode", isOn: toggle(\.bareMode))
                 Toggle("Scroll readout", isOn: toggle(\.scrollReadout))
             } header: {
