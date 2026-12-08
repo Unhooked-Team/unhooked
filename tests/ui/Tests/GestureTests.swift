@@ -916,6 +916,8 @@ final class GestureTests: XCTestCase {
         end.tap()
         XCTAssertTrue(end.waitForNonExistence(timeout: 5))
         sleep(1)
+        let ended = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Call ended · [0-9]+:[0-5][0-9]")).firstMatch
+        XCTAssertTrue(ended.waitForExistence(timeout: 1))
         shot("call-out-6-closed")
         DebugMark.write("call screen gone=\(!end.exists)")
     }

@@ -333,6 +333,10 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.status = body["status"] as? String ?? ""
             page.updateClock(previous: model?.callPage.connectedAt, receivingAudio: body["receivingAudio"] as? Bool == true)
             if model?.callPage != page { model?.callPage = page }
+            if !page.canEnd && page.status.lowercased().hasPrefix("call ended") {
+                model?.closeCallWindow()
+                return
+            }
             // The choice between audio and video was already made, so Instagram's "Start call" is pressed at once.
             if page.canStart, !startPressed {
                 startPressed = true
@@ -454,10 +458,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
 
     func webViewDidClose(_ webView: WKWebView) {
         if webView === model?.popup {
-            model?.popup = nil
-            model?.callPage = CallPage()
-            model?.showCallPage = false
-            windowClosed()
+            model?.closeCallWindow()
         }
     }
 

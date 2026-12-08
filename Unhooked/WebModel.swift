@@ -225,9 +225,16 @@ final class WebModel: ObservableObject {
     }
     #endif
 
-    /// The call window was closed with the close button.
+    /// One finish path for local hang-up, a closed popup and the site’s end screen.
     func closeCallWindow() {
         guard popup != nil else { return }
+        if let start = callPage.connectedAt {
+            let seconds = max(0, Int(Date().timeIntervalSince(start)))
+            let duration = seconds >= 3600
+                ? String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                : String(format: "%d:%02d", seconds / 60, seconds % 60)
+            showToast("Call ended · " + duration, duration: 4)
+        }
         popup = nil
         callPage = CallPage()
         showCallPage = false
@@ -254,11 +261,11 @@ final class WebModel: ObservableObject {
         webView?.evaluateJavaScript("window.__unhookedGo && window.__unhookedGo('\(tab.rawValue)')")
     }
 
-    func showToast(_ text: String) {
+    func showToast(_ text: String, duration: TimeInterval = 2.6) {
         toastRound += 1
         let round = toastRound
         toast = text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             if self?.toastRound == round { self?.toast = nil }
         }
     }
