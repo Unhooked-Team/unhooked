@@ -107,7 +107,9 @@ struct SupportView: View {
                 .foregroundStyle(.secondary)
             if let url = URL(string: AppInfo.website), !AppInfo.website.isEmpty {
                 ShareLink(item: url) { Label("Tell a friend about Unhooked", systemImage: "square.and.arrow.up") }
-                Link(destination: url) { Label("Star it on GitHub", systemImage: "star") }
+            }
+            if let code = URL(string: AppInfo.sourceCode), !AppInfo.sourceCode.isEmpty {
+                Link(destination: code) { Label("Star it on GitHub", systemImage: "star") }
             }
             if !AppInfo.appStoreID.isEmpty,
                let url = URL(string: "https://apps.apple.com/app/id\(AppInfo.appStoreID)?action=write-review") {

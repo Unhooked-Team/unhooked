@@ -149,16 +149,25 @@ struct LoginHelpBar: View {
     }
 
     var body: some View {
+        // One bar for both questions: the promise is readable without tapping, and a tap opens
+        // Help, which has login help, why Instagram opens here and data safety.
         Button(action: open) {
             HStack(spacing: 12) {
-                Image(systemName: "questionmark")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.blue)
-                    .frame(width: 32, height: 32)
-                    .background(Color.blue.opacity(0.18), in: Circle())
-                Text("Need help logging in?")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.green)
+                    .frame(width: 34, height: 34)
+                    .background(Color.green.opacity(0.18), in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Unhooked never sees your password")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text("Why log in here? \u{00B7} Need help logging in?")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
@@ -175,7 +184,7 @@ struct LoginHelpBar: View {
         .padding(.top, 6)
         .padding(.bottom, 8)
         .environment(\.colorScheme, dark ? .dark : .light)
-        .accessibilityLabel("Need help logging in?")
+        .accessibilityLabel("Unhooked never sees your password. Why log in here, and help with logging in.")
     }
 }
 

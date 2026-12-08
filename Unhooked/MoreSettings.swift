@@ -187,7 +187,7 @@ struct AboutView: View {
                         Link(destination: url) { Label("Send a suggestion or report a bug", systemImage: "envelope") }
                     }
                     if let url = URL(string: AppInfo.website), !AppInfo.website.isEmpty {
-                        Link(destination: url) { Label("Website and source code", systemImage: "globe") }
+                        Link(destination: url) { Label("Website", systemImage: "globe") }
                         ShareLink(item: url) { Label("Share Unhooked", systemImage: "square.and.arrow.up") }
                     }
                     if !AppInfo.appStoreID.isEmpty,

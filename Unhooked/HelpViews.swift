@@ -269,7 +269,7 @@ struct DataSafetyView: View {
                             .font(.body.weight(.semibold))
                     }
                 }
-                if let source = URL(string: AppInfo.website) {
+                if let source = URL(string: AppInfo.sourceCode), !AppInfo.sourceCode.isEmpty {
                     Link(destination: source) {
                         Label("Check for yourself: the code is open", systemImage: "arrow.up.right")
                             .labelStyle(TrailingIcon())
