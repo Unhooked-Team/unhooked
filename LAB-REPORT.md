@@ -1,5 +1,55 @@
 # Unhooked lab report
 
+## Calls first
+
+**Try a one-to-one audio call, then turn on video.** Only local stand-ins were used to make calls. No live call, camera, microphone or hardware route was tested.
+
+### Phone check for W
+
+Use the spare account and a willing test partner. Enable Calls in the Lab. Keep the partner's sound low at first.
+
+| Step | What to try | What should happen |
+| --- | --- | --- |
+| 1 | Start audio. Leave it ringing for 10 seconds, then have the other side answer. | Check the name, picture and ringing text. The timer starts at pickup. No desktop flash. |
+| 2 | Mute, speak, unmute and speak again. Switch speaker off and on with Bluetooth disconnected. | Ask what the other side heard. Check sound actually moves between ear and loudspeaker. A changed icon alone proves nothing. |
+| 3 | Turn on video. Have the other side do the same. Tap Fit, then Fill. | The other person fills the screen. Fit shows the full frame. Your small picture stays separate. The timer continues. |
+| 4 | Drag yourself to all 4 corners. Tap the tile. Try Switch camera if present. | The tile follows, snaps clear of the buttons and cycles on tap. Check a printed word looks reversed only on the front preview. No settings panel. |
+| 5 | Turn your camera off and on. Have the other side turn theirs off for 10 seconds, then back on. | Your tile disappears and returns. Their portrait or initial replaces missing video. Audio and time continue. |
+| 6 | Mute, minimise, scroll the feed for 15 seconds and tap the green bar. | Check the name, clock and mute icon. Verify sound continues, video moves on return and mute and tile corner survive. |
+| 7 | End locally. Start a fresh video call and have the partner hang up while minimised. | The screen or bar disappears both times. Check camera and mic indicators go out. |
+| 8 | With incoming calls enabled, decline once, then join an incoming video call. Try cancelling an outgoing call before pickup. | Each action happens once. No surprise redial or leftover bar. |
+
+If the site appears, note the step, delay, call type and which controls were visible. Close the window if needed. Keep names, chats and account details out of the notes.
+
+### Decisions and evidence
+
+I used the [illustrated call controls](https://www.lapaweb.com/instagram/come-fare-videochiamate-su-instagram.htm) and [multitasking example](https://9to5google.com/2018/06/26/instagram-video-chat-new-explore-page-camera-effects/) as references. They show different versions. I followed the requested 4 buttons and chose a bar to keep the page usable. I did not compare against a current signed-in app.
+
+| Experiment | Files changed | Test | Worked? | Keep |
+| --- | --- | --- | --- | --- |
+| Local runs (d493dc3, 8d09954) | `tests/ui/run.sh` | Selected iPhone 17 tests together | Yes | Keep separate output folders, local builds and the test exit code. |
+| Call phases (11c9e09) | `tests/ui/pages/desk.html` | Ring for 3 seconds, connect for 3, then tick | Yes | Use simulated outputs and local moving feeds. |
+| Native start and incoming (9ae6cf5) | `CallPresentation.swift`, `CallDesk.swift`, `ContentView.swift` | Incoming, outgoing and pickup | Partly | Use a portrait or initial. Follow the site clock, otherwise start on remote media with no waiting text. With no signal, keep the status instead of guessing. |
+| Local home (9f33865) | `WebCoordinator.swift` | Decline, inspect the page and log | Yes | Skip the logged-out redirect for Debug fixtures. The first run reached a cookie prompt. No interaction with it. |
+| Full screen (c93b129) | `CallDesk.swift`, `ContentView.swift` | Video, drag, Fit, camera, mute, feed loss and return | Partly | Keep the original players in WebKit. SwiftUI controls the rest. Fill by default. Keep Fit and a direct switch if present. No settings panel. Dim unavailable actions. |
+| Minimise (c4e8c04) | `ContentView.swift`, `WebCoordinator.swift` | Hide and restore audio and video | Partly | Keep one mounted window and show name, time and mute. Respect Reduce Motion. Another call tap restores the current one. |
+| Pickup and fallback (7b51f9c) | `ContentView.swift` | Ring, connect, then force an extra feed | Yes locally | Centre the name until pickup. Reveal the site after 2 seconds of ambiguous feeds or 8 seconds without a recognised End button. Keep Close accessible. |
+| Call checks (db6fa21) | `tests/ui/Tests/GestureTests.swift`, `tests/ui/pages/desk.html` | Moving faces, mock speaker, audio to video, scrolling and missing switch | Yes locally | Keep the asymmetric highlight for mirror checks. No camera picker even if a gear is present. |
+| Hidden controls (095ae03) | `ContentView.swift`, `GestureTests.swift` | Reran outgoing audio and fallback | Yes locally | Disable interaction and accessibility on WebKit until fallback. Match the native label. A plain text match caught Ringing in the Connecting picture. |
+| Screenshots (3493264) | `screenshots/calls-audio.jpg`, `screenshots/calls-video.jpg` | Inspected 22 full captures and 2 sheets | Yes | Keep the 16 key frames in Git. Full PNGs stay in the ignored test folder. |
+
+### Simulator results
+
+All 5 tests passed in 194.495 seconds on iPhone 17, iOS 27.2. After the last accessibility change, outgoing audio and fallback passed again. Debug and Release simulator builds passed. All 95 page-script checks passed. The minimised list moved from 2748 to 2385 pt. On return it stayed at 2385 pt, with the preview still top left and the mic still muted.
+
+[Audio and setup](screenshots/calls-audio.jpg) · [Video and return](screenshots/calls-video.jpg) · [Full captures on this Mac](tests/ui/out/calls-reviewed/)
+
+Run `sh tests/ui/run.sh testCallIn testCallOut testVideoCallInApp testVideoWithoutSwitch testCallFallback`. These 5 use local pages. Avoid the unfiltered suite for call work.
+
+The mock reports the requested speaker choice. It cannot confirm where sound comes out. The current bridge assumes speaker initially and a failed route change can still leave the icon wrong. Check actual sound on the phone. Also check transition smoothness, camera orientation, remote hang-up and background behaviour on hardware.
+
+## Earlier experiments
+
 **Try the latest scrolling change first.** The follow-up below covers keeping the chat in place when a swipe dismisses the keyboard.
 
 | Experiment | Files changed | How I tested it | Did it work? | What I would keep |
