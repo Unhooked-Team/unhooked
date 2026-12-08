@@ -238,6 +238,7 @@ struct PopupWindow: View {
                             Text(model.callPeer.displayName).font(.title.weight(.semibold))
                                 .lineLimit(2).multilineTextAlignment(.center)
                             CallTime(page: page).foregroundStyle(.white.opacity(0.8))
+                                .accessibilityIdentifier("call-phase")
                         }
                         .padding(.horizontal, 24)
                     } else if page.videoLayout && page.connectedAt != nil {
@@ -247,7 +248,7 @@ struct PopupWindow: View {
                 }
                 .offset(y: -24)
             }
-            PopupWebView(webView: webView)
+            PopupWebView(webView: webView, interactive: fallback && !model.callHidden)
                 .ignoresSafeArea(.container, edges: fallback ? [] : .all)
                 .background(fallback ? Color.white : Color.clear)
                 .padding(.top, fallback ? 60 : 0)
@@ -398,6 +399,7 @@ private struct CallPreviewDragTarget: View {
 
 struct PopupWebView: UIViewRepresentable {
     let webView: WKWebView
+    let interactive: Bool
     func makeUIView(context: Context) -> WKWebView {
         // The page fits the screen and stays put: no rubber band that shows a white strip above it.
         webView.scrollView.bounces = false
@@ -409,7 +411,10 @@ struct PopupWebView: UIViewRepresentable {
         webView.underPageBackgroundColor = .clear
         return webView
     }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        view.accessibilityElementsHidden = !interactive
+        view.isUserInteractionEnabled = interactive
+    }
 }
 
 /// The small arrow that comes down from the top while the page is pulled down to reload.

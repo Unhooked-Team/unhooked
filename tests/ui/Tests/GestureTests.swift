@@ -884,12 +884,15 @@ final class GestureTests: XCTestCase {
         // Unhooked's own call screen: its End button shows once the stand-in call is "on".
         let end = app.buttons["End"].firstMatch
         DebugMark.write("own call screen shown=\(end.waitForExistence(timeout: 10))")
-        XCTAssertTrue(app.staticTexts["Ringing..."].waitForExistence(timeout: 8))
-        usleep(450_000)
-        shot("call-out-3-ringing")
-        XCTAssertTrue(app.staticTexts["Connecting..."].waitForExistence(timeout: 6))
-        usleep(450_000)
-        shot("call-out-3-connecting")
+        // A text match alone can find the website before the native label has changed.
+        func capturePhase(_ label: String, _ file: String) {
+            let phase = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "call-phase", label)).firstMatch
+            XCTAssertTrue(phase.waitForExistence(timeout: 8))
+            usleep(650_000)
+            shot(file)
+        }
+        capturePhase("Ringing...", "call-out-3-ringing")
+        capturePhase("Connecting...", "call-out-3-connecting")
         XCTAssertTrue(app.buttons["Camera on"].waitForExistence(timeout: 10))
         usleep(450_000)
         shot("call-out-3-own-screen")
