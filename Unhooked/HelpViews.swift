@@ -5,6 +5,8 @@ import SwiftUI
 struct HelpSheet: View {
     /// Closes Help and opens Settings. Help is the only way into the app's own pages before logging in.
     var openSettings: (() -> Void)? = nil
+    /// Closes Help and shows the intro again.
+    var showIntro: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var path: [String] = {
         #if DEBUG
@@ -16,11 +18,12 @@ struct HelpSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            HelpList(openSettings: openSettings)
+            HelpList(openSettings: openSettings, showIntro: showIntro)
                 .navigationDestination(for: String.self) { page in
                     switch page {
                     case "login": LoginHelpView()
                     case "why": WhyHereView()
+                    case "autofill": AutoFillGuideView()
                     case "support": SupportView()
                     default: DataSafetyView()
                     }
@@ -37,10 +40,14 @@ struct HelpSheet: View {
 struct HelpList: View {
     /// Set when Help is opened from outside Settings (the login page): adds a way into Settings.
     var openSettings: (() -> Void)? = nil
+    var showIntro: (() -> Void)? = nil
 
     var body: some View {
         List {
             Section {
+                row("Log in faster", "Fill in your saved password with AutoFill.", "key.fill", .orange) {
+                    AutoFillGuideView()
+                }
                 row("Login issues", "Trouble signing in? Start here.", "person.crop.circle.badge.questionmark", .blue) {
                     LoginHelpView()
                 }
@@ -72,6 +79,17 @@ struct HelpList: View {
                                 Image(systemName: "chevron.right")
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if let showIntro {
+                        Button(action: showIntro) {
+                            HStack(spacing: 14) {
+                                SettingsIcon(symbol: "sparkles", color: .indigo)
+                                Text("Show the intro again")
+                                Spacer()
                             }
                             .contentShape(Rectangle())
                         }
@@ -163,6 +181,20 @@ struct LoginHelpView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                NavigationLink {
+                    AutoFillGuideView()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "key.fill").foregroundStyle(.orange)
+                        Text("Log in faster with AutoFill").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(16)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.plain)
 
                 Text("TAP WHAT YOU'RE SEEING")
                     .font(.footnote.weight(.semibold))

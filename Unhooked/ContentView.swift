@@ -134,6 +134,9 @@ struct ContentView: View {
             HelpSheet(openSettings: {
                 model.showHelp = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { model.showSettings = true }
+            }, showIntro: {
+                model.showHelp = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { model.showIntro = true }
             })
         }
         // The call's screen lies over everything. Put away (the arrow at its top left), it stays in
