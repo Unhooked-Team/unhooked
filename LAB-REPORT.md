@@ -102,3 +102,7 @@ The mock reports the requested speaker choice. It cannot confirm where sound com
 - All five initial UI checks passed on iPhone 17, iOS 27.2, using local pages and mock call controls. Debug and Release simulator builds succeeded. The Release executable excluded the Debug video preview and watchdog messages. The video follow-ups also passed their targeted Debug simulator checks.
 - The test runner put results under `tests/ui/out/`. Early, ignored captures could show a cached simulator profile icon. The local fixture setup now skips the saved profile in both SwiftUI and the page script.
 - The `.lab` bundle identifier is in its own commit (`fad5ba6`). The scrolling follow-up passed 95 page-script cases.
+
+Third phone call (8 Dec, 12:27): camera on, off, switch and hang up all worked. Two fixes:
+- Sometimes still "Calling" after the other side picked up. The clock waited for an empty status and sound or video. Instagram shows "+ 1 other" and "2 people" the moment the other side is in, so that now counts as picked up (`CallPage.together`).
+- The sound watch said "no packets" all call long, so it can not tell muting apart. The badge trusts labels only again; one raw sample of the incoming statistics goes into the dump to see why.

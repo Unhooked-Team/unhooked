@@ -88,6 +88,9 @@ struct CallPage: Equatable {
     var status = ""
     var connectedAt: Date?
 
+    /// The page shows the other side as in the call ("+ 1 other", "2 people").
+    var together = false
+
     mutating func updateClock(previous: Date?, receivingAudio: Bool) {
         connectedAt = previous
         let parts = status.split(separator: ":").compactMap { Int($0) }
@@ -95,7 +98,7 @@ struct CallPage: Equatable {
             let seconds = parts.reduce(0) { $0 * 60 + $1 }
             let start = Date().addingTimeInterval(-Double(seconds))
             if abs(previous?.timeIntervalSince(start) ?? 10) > 1.5 { connectedAt = start }
-        } else if previous == nil && canEnd && status.isEmpty && (remoteVideo || receivingAudio) {
+        } else if previous == nil && canEnd && (together || (status.isEmpty && (remoteVideo || receivingAudio))) {
             connectedAt = Date()
         }
     }
@@ -339,6 +342,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.canFlipCamera = body["canFlipCamera"] as? Bool ?? false
             page.rearCamera = body["rearCamera"] as? Bool ?? false
             page.status = body["status"] as? String ?? ""
+            page.together = body["together"] as? Bool ?? false
             page.updateClock(previous: model?.callPage.connectedAt, receivingAudio: body["receivingAudio"] as? Bool == true)
             if model?.callPage != page { model?.callPage = page }
             if !page.canEnd && page.status.lowercased().hasPrefix("call ended") {
@@ -878,6 +882,10 @@ extension CallDesk {
           try {
             var report = await pcs[i].getStats();
             report.forEach(function (st) {
+              if (RECORD && st.type === 'inbound-rtp' && !heard.sample) {
+                heard.sample = true;
+                send({ type: 'callDump', json: JSON.stringify({ inboundSample: st }) });
+              }
               if (st.type === 'inbound-rtp' && (st.kind === 'audio' || st.mediaType === 'audio')) {
                 packets += st.packetsReceived || 0;
                 if (typeof st.audioLevel === 'number') level = Math.max(level || 0, st.audioLevel);
@@ -925,7 +933,10 @@ extension CallDesk {
                         return !v.paused && !v.muted && v.srcObject && v.srcObject.getAudioTracks &&
                           v.srcObject.getAudioTracks().some(function (t) { return !t.muted && t.readyState === 'live'; });
                       }),
-                      remoteMuted: !!found.end && (remoteMuted(texts) || heard.silent),
+                      // The badge only trusts a label: the incoming sound gave no usable signal (8 Dec).
+                      remoteMuted: !!found.end && remoteMuted(texts),
+                      // "Panagis Xydis + 1 other", "2 people": shown from the moment the other side is in.
+                      together: !!found.end && texts.some(function (t) { return /^\\d+ people$|\\+ ?\\d+ others?$/i.test(t); }),
                       hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
                       hasVideo: !!found.video, video: cameraOn,
                       hasSpeaker: !!outs, speaker: outWant !== 'receiver',
