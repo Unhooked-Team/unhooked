@@ -219,19 +219,28 @@ struct PopupWindow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var page: CallPage { model.callPage }
-    private var problem: Int {
-        if !page.canEnd { return 1 }
-        return page.videos > 0 && !page.videoLayout ? 2 : 0
+    private enum Problem { case missingControls, ambiguousPlayers }
+    private var problem: Problem? {
+        if !page.canEnd { return .missingControls }
+        return page.videos > 0 && !page.videoLayout ? .ambiguousPlayers : nil
     }
+    private var waiting: Bool { page.connectedAt == nil && !page.videoLayout }
 
     var body: some View {
-        let fallback = model.showCallPage && problem != 0
+        let fallback = model.showCallPage && problem != nil
         ZStack {
             CallBackdrop()
             if !page.remoteVideo && !fallback {
                 VStack(spacing: 54) {
                     CallPortrait(peer: model.callPeer, ringing: page.connectedAt == nil)
-                    if page.videoLayout && page.connectedAt != nil {
+                    if waiting {
+                        VStack(spacing: 10) {
+                            Text(model.callPeer.displayName).font(.title.weight(.semibold))
+                                .lineLimit(2).multilineTextAlignment(.center)
+                            CallTime(page: page).foregroundStyle(.white.opacity(0.8))
+                        }
+                        .padding(.horizontal, 24)
+                    } else if page.videoLayout && page.connectedAt != nil {
                         Label("No remote video", systemImage: "video.slash")
                             .font(.subheadline).foregroundStyle(.white.opacity(0.8))
                     }
@@ -240,8 +249,10 @@ struct PopupWindow: View {
             }
             PopupWebView(webView: webView)
                 .ignoresSafeArea(.container, edges: fallback ? [] : .all)
+                .background(fallback ? Color.white : Color.clear)
                 .padding(.top, fallback ? 60 : 0)
                 .opacity(page.videoLayout || fallback ? 1 : 0)
+                .transaction { if !page.videoLayout { $0.animation = nil } }
                 .allowsHitTesting(fallback)
                 .accessibilityHidden(!fallback)
             if page.remoteVideo && !fallback {
@@ -265,11 +276,12 @@ struct PopupWindow: View {
         }
         .foregroundStyle(.white)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: page.remoteVideo)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: waiting)
         .task(id: problem) {
             model.showCallPage = false
-            guard problem != 0 else { return }
+            guard problem != nil else { return }
             do {
-                try await Task.sleep(for: .seconds(problem == 1 ? 8 : 2))
+                try await Task.sleep(for: .seconds(problem == .missingControls ? 8 : 2))
                 model.showCallPage = true
             } catch { return }
         }
@@ -278,17 +290,19 @@ struct PopupWindow: View {
     private func header(_ fallback: Bool) -> some View {
         HStack(spacing: 6) {
             tool("chevron.down", "Hide call") { model.callHidden = true }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.callPeer.displayName)
-                    .font(.headline).lineLimit(1)
-                    .accessibilityIdentifier(page.videoLayout ? "call-video-header" : "call-header")
-                if fallback {
-                    Text("Instagram controls").font(.caption)
-                } else {
-                    CallTime(page: page).font(.subheadline).foregroundStyle(.white.opacity(0.84))
+            if !waiting || fallback {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.callPeer.displayName)
+                        .font(.headline).lineLimit(1)
+                        .accessibilityIdentifier(page.videoLayout ? "call-video-header" : "call-header")
+                    if fallback {
+                        Text("Instagram controls").font(.caption)
+                    } else {
+                        CallTime(page: page).font(.subheadline).foregroundStyle(.white.opacity(0.84))
+                    }
                 }
+                .shadow(radius: 3)
             }
-            .shadow(radius: 3)
             Spacer(minLength: 0)
             if fallback {
                 tool("xmark", "Close", close)
