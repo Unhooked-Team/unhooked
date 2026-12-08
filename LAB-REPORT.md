@@ -1,5 +1,18 @@
 # Unhooked lab report
 
+## Camera switch and the other side's mute (from Claude, after W's phone call on 8 Dec)
+
+W's phone call showed both did not work: no muted badge, and "Camera switch unavailable". His call dump explains why: Instagram's call page has no switch-camera button and its settings panel has no camera choice, and it shows no muted label for the other person (only for your own tile).
+
+| Change | How it works now | Phone check |
+| --- | --- | --- |
+| Camera switch | A script that runs before Instagram's code keeps a list of the page's connections and camera streams (`earlyScript`). Switching opens the other camera and hands it to the connection with `replaceTrack`, then puts it in the preview. The page's old track passes "enabled" and "stop" on to the new one, so Instagram's own camera off and hang up keep working. | Turn on video, tap Switch camera, ask the partner what they see. Then turn the camera off and on, and hang up: the green camera dot must go out. |
+| Other side muted | The sound that arrives is watched: a receiving track the browser marks muted, or no sound packets for 1.5 seconds. Shows the same badge. | Partner mutes for 10 s, unmutes. Also stay silent unmuted for 10 s: no badge should show then. |
+| Dump (debug) | `call-page.jsonl` now also lists every visible label on the page, and a "heard" line whenever the incoming sound changes (tracks, muted, stalled, level). | Nothing to do: Claude reads it from the phone afterwards. |
+
+Simulator: testCallOut, testVideoCallInApp, testVideoWithoutSwitch, testCallFallback pass; page script tests pass; Debug device build succeeds. The simulator has no camera and no real connection, so neither change could be tried there.
+
+
 ## Phone follow-up
 
 **Try the camera button first, then double-tap the self view.** The previous build needed a dedicated switch on the site. The phone trial showed that button was missing.
@@ -35,7 +48,7 @@ Use the spare account and a willing test partner. Enable Calls in the Lab. Keep 
 | 5 | Turn your camera off and on. Have the other side turn theirs off for 10 seconds, then back on. | Your tile disappears and returns. Their portrait or initial replaces missing video. Audio and time continue. |
 | 6 | Mute, minimise, scroll the feed for 15 seconds and tap the green bar. | Check the name, clock and mute icon. Verify sound continues, video moves on return and mute and tile corner survive. |
 | 7 | End locally. Start a fresh video call and have the partner hang up while minimised. | The screen or bar disappears both times. Check camera and mic indicators go out. |
-| 8 | With incoming calls enabled, decline once, then join an incoming video call. Try cancelling an outgoing call before pickup. | Each action happens once. No surprise redial or leftover bar. |
+| 8x | With incoming calls enabled, decline once, then join an incoming video call. Try cancelling an outgoing call before pickup. | Each action happens once. No surprise redial or leftover bar. |
 
 If the site appears, note the step, delay, call type and which controls were visible. Close the window if needed. Keep names, chats and account details out of the notes.
 

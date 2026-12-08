@@ -164,6 +164,10 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
         #else
         let record = "false"
         #endif
+        // Before the call page's own code: keep hold of its connections and camera streams, so the
+        // camera can be switched and the other side's sound watched (see earlyScript).
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.earlyScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         configuration.userContentController.addUserScript(
             WKUserScript(source: Self.windowScript.replacingOccurrences(of: "%RECORD%", with: record),
                          injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -351,6 +355,10 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             }
         case "flipFailed":
             model?.showToast("Camera switch unavailable")
+        case "flipLog":
+            #if DEBUG
+            PerfLog.write("CALL camera switched by \(body["how"] ?? "?") to \(body["to"] ?? "?"), \(body["senders"] ?? 0) sender(s)")
+            #endif
         case "callDump":
             #if DEBUG
             // Testing aid: what Instagram's call page is made of (its buttons and short texts), kept in the
@@ -605,6 +613,39 @@ extension CallDesk {
     ///      call screen works: it is a remote control for Instagram's page underneath.
     ///   3. In test builds it keeps a list of the page's buttons and short texts (see "callDump").
     /// The labels are guesses from how such buttons are usually named. They were not read from a real call.
+    /// Runs in the call window before Instagram's code. Every connection the page makes and every
+    /// camera stream it asks for is kept in a list. Nothing about them is changed here.
+    static let earlyScript = """
+    (function () {
+      if (window.__unhookedPCs) return;
+      if (!window.opener && location.pathname.indexOf('/call') !== 0) return;
+      window.__unhookedPCs = [];
+      window.__unhookedCams = [];
+      var Original = window.RTCPeerConnection;
+      if (Original) {
+        var Kept = function (a, b) {
+          var pc = arguments.length > 1 ? new Original(a, b) : new Original(a);
+          window.__unhookedPCs.push(pc);
+          return pc;
+        };
+        Kept.prototype = Original.prototype;
+        Object.setPrototypeOf(Kept, Original);
+        window.RTCPeerConnection = Kept;
+        if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = Kept;
+      }
+      var media = navigator.mediaDevices;
+      if (media && media.getUserMedia) {
+        var ask = media.getUserMedia.bind(media);
+        media.getUserMedia = function (c) {
+          return ask(c).then(function (stream) {
+            if (stream.getVideoTracks().length) window.__unhookedCams.push(stream);
+            return stream;
+          });
+        };
+      }
+    })();
+    """
+
     static let windowScript = """
     (function () {
       if (window.__unhookedCallPage) return;
@@ -809,6 +850,42 @@ extension CallDesk {
 
       var found = {};
       var last = '', lastDump = '';
+      // Whether the other side's sound stopped arriving. Instagram's page shows no muted label for the
+      // other person, so the sound itself is watched: a receiving track the browser marks as muted,
+      // or no sound packets for 1.5 seconds while the call is on.
+      var heard = { packets: -1, since: 0, silent: false, info: '' };
+      async function listen() {
+        var pcs = liveConnections();
+        if (!pcs.length || !found.end) { heard.silent = false; return; }
+        var packets = 0, level = null, trackMuted = false, tracks = 0;
+        for (var i = 0; i < pcs.length; i++) {
+          pcs[i].getReceivers().forEach(function (r) {
+            if (r.track && r.track.kind === 'audio' && r.track.readyState === 'live') { tracks++; if (r.track.muted) trackMuted = true; }
+          });
+          try {
+            var report = await pcs[i].getStats();
+            report.forEach(function (st) {
+              if (st.type === 'inbound-rtp' && (st.kind === 'audio' || st.mediaType === 'audio')) {
+                packets += st.packetsReceived || 0;
+                if (typeof st.audioLevel === 'number') level = Math.max(level || 0, st.audioLevel);
+              }
+            });
+          } catch (e) {}
+        }
+        var t = Date.now();
+        if (packets !== heard.packets) { heard.packets = packets; heard.since = t; }
+        var stalled = tracks > 0 && t - heard.since > 1500;
+        var silent = tracks > 0 && (trackMuted || stalled);
+        var info = JSON.stringify({ tracks: tracks, trackMuted: trackMuted, stalled: stalled,
+                                    level: level === null ? null : Math.round(level * 1000) / 1000 });
+        if (RECORD && (silent !== heard.silent || (info !== heard.info && t - (heard.logged || 0) > 3000))) {
+          heard.logged = t;
+          send({ type: 'callDump', json: JSON.stringify({ heard: JSON.parse(info), silent: silent }) });
+        }
+        heard.info = info;
+        heard.silent = silent;
+      }
+      setInterval(listen, 500);
       function read() {
         var list = buttons();
         found = {};
@@ -832,7 +909,7 @@ extension CallDesk {
                         return !v.paused && !v.muted && v.srcObject && v.srcObject.getAudioTracks &&
                           v.srcObject.getAudioTracks().some(function (t) { return !t.muted && t.readyState === 'live'; });
                       }),
-                      remoteMuted: !!found.end && remoteMuted(texts),
+                      remoteMuted: !!found.end && (remoteMuted(texts) || heard.silent),
                       hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
                       hasVideo: !!found.video, video: cameraOn,
                       hasSpeaker: !!outs, speaker: outWant !== 'receiver',
@@ -856,8 +933,12 @@ extension CallDesk {
               x: Math.round(b.rect.left), y: Math.round(b.rect.top), w: Math.round(b.rect.width), h: Math.round(b.rect.height) }; }),
             videos: Array.prototype.map.call(all, function (v) { var q = v.getBoundingClientRect(); return { vw: v.videoWidth, vh: v.videoHeight, muted: v.muted, paused: v.paused,
               x: Math.round(q.left), y: Math.round(q.top), w: Math.round(q.width), h: Math.round(q.height) }; }),
-            audios: document.querySelectorAll('audio').length, texts: texts.slice(0, 40) };
-          var dumpKey = JSON.stringify([page.path, page.buttons.map(function (b) { return b.label + '|' + b.text; }), page.videos.length, page.texts]);
+            audios: document.querySelectorAll('audio').length, texts: texts.slice(0, 40),
+            labels: Array.from(new Set(Array.from(document.querySelectorAll('[aria-label], [title], img[alt]')).filter(function (n) {
+              return n.getClientRects().length; }).map(function (n) {
+              return (n.getAttribute('aria-label') || n.getAttribute('title') || n.getAttribute('alt') || '').trim().slice(0, 60); })
+              .filter(function (l) { return l; }))).slice(0, 60) };
+          var dumpKey = JSON.stringify([page.path, page.buttons.map(function (b) { return b.label + '|' + b.text; }), page.videos.length, page.texts, page.labels]);
           if (dumpKey !== lastDump) { lastDump = dumpKey; send({ type: 'callDump', json: JSON.stringify(page) }); }
         }
       }
@@ -932,11 +1013,70 @@ extension CallDesk {
           }
         }
       }
+      // The site has no switch button. So: open the other camera, hand it to every connection that
+      // sends the current one (replaceTrack, no new call setup), and put it in the preview. The page
+      // keeps its old track object; that one is made to pass "enabled" and "stop" on to the new one,
+      // so Instagram's own camera off and hang up still work.
+      function liveConnections() {
+        return (window.__unhookedPCs || []).filter(function (pc) { return pc.signalingState !== 'closed'; });
+      }
+      async function replaceCamera() {
+        var senders = [];
+        liveConnections().forEach(function (pc) {
+          pc.getSenders().forEach(function (s) {
+            if (s.track && s.track.kind === 'video' && s.track.readyState === 'live') senders.push(s);
+          });
+        });
+        if (!senders.length || !navigator.mediaDevices) return false;
+        var old = senders[0].track;
+        var now = old.getSettings ? old.getSettings() : {};
+        var side = now.facingMode || (rearCamera ? 'environment' : 'user');
+        var target = side === 'environment' ? 'user' : 'environment';
+        var want = { facingMode: { exact: target } };
+        if (now.width) want.width = { ideal: now.width };
+        if (now.height) want.height = { ideal: now.height };
+        if (now.frameRate) want.frameRate = { ideal: now.frameRate };
+        var stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: want, audio: false });
+        } catch (first) {
+          // Some iPhones will not open the second camera while the first one is still running.
+          old.__unhookedStop ? old.__unhookedStop() : old.stop();
+          stream = await navigator.mediaDevices.getUserMedia({ video: want, audio: false });
+        }
+        var fresh = stream.getVideoTracks()[0];
+        if (!fresh) return false;
+        fresh.enabled = old.enabled;
+        for (var i = 0; i < senders.length; i++) {
+          if (senders[i].track === old) await senders[i].replaceTrack(fresh);
+        }
+        var holders = Array.from(document.querySelectorAll('video')).map(function (v) { return v.srcObject; })
+          .concat(window.__unhookedCams || []);
+        holders.forEach(function (st) {
+          if (st && st.getVideoTracks && st.getVideoTracks().indexOf(old) >= 0) { st.removeTrack(old); st.addTrack(fresh); }
+        });
+        // The page still holds the old track. Pass what it does to it on to the new one.
+        var stopOld = old.__unhookedStop || old.stop.bind(old);
+        var stopFresh = fresh.stop.bind(fresh);
+        fresh.__unhookedStop = stopFresh;
+        old.stop = function () { fresh.stop(); stopOld(); };
+        try {
+          Object.defineProperty(old, 'enabled', { configurable: true,
+            get: function () { return fresh.enabled; }, set: function (v) { fresh.enabled = v; } });
+        } catch (e) {}
+        // A track stopped by a script does not tell the page it ended, so this is quiet.
+        stopOld();
+        old.__unhookedStop = function () {};
+        rearCamera = target === 'environment';
+        send({ type: 'flipLog', how: 'replaceTrack', to: target, senders: senders.length });
+        return true;
+      }
       async function switchCamera() {
         if (switching) return;
         switching = true;
         try {
           if (found.flip) { found.flip.el.click(); return; }
+          if (await replaceCamera()) return;
           var self = document.querySelector('video[data-unhooked-video-tile="self"]');
           if (!self || !found.end || (found.video && isOn(found.video) === false)) return;
           var gear = document.querySelector('[aria-label="Settings" i], [aria-label="Call settings" i]')?.closest('button,[role="button"]');
