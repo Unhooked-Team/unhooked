@@ -168,23 +168,54 @@ final class WebModel: ObservableObject {
     }
 
     #if DEBUG
-    /// Ask the page for counts and dimensions. No page text or address is logged.
+    private weak var probingView: WKWebView?
+    private var loadingSince: TimeInterval?
+    private var watchGeneration = 0
+
+    func pageLoadBegan() {
+        watchGeneration += 1
+        probingView = nil
+        loadingSince = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// One outstanding request at most. A hung page cannot drain a queue of
+    /// expensive checks when it starts answering again.
     func watchPage() {
-        guard let webView, !webView.isLoading else { return }
-        let frame = webView.frame
-        let viewSize = "web view \(Int(frame.width))x\(Int(frame.height))"
+        guard let webView else { return }
         let started = ProcessInfo.processInfo.systemUptime
+        let frame = webView.frame
+        let scroll = webView.scrollView
+        let viewSize = "web view \(Int(frame.width))x\(Int(frame.height)), y=\(Int(scroll.contentOffset.y)), keyboard=\(keyboardUp), cover=\(swipeBack?.covering == true)"
+        if webView.isLoading {
+            if let loadingSince {
+                PerfLog.write("PAGE STILL LOADING for at least \(Int(started - loadingSince)) s, \(viewSize)")
+            } else {
+                loadingSince = started
+            }
+            return
+        }
+        loadingSince = nil
+        guard probingView !== webView else { return }
+        probingView = webView
+        let generation = watchGeneration
+        let trace = UserDefaults.standard.bool(forKey: "watchPageTrace")
         let ask = """
         (() => {
-          const media = [...document.querySelectorAll('img, video, canvas, svg, iframe')].filter(el => {
+          const media = Array.prototype.some.call(document.querySelectorAll('img, video, canvas, svg, iframe'), el => {
             const rect = el.getBoundingClientRect();
+            if (rect.width < 24 || rect.height < 24 || rect.bottom <= 0 || rect.right <= 0 ||
+                rect.top >= innerHeight || rect.left >= innerWidth) return false;
             const style = getComputedStyle(el);
-            return rect.width >= 24 && rect.height >= 24 && rect.bottom > 0 && rect.right > 0 &&
-              rect.top < innerHeight && rect.left < innerWidth && style.visibility === 'visible' &&
-              Number(style.opacity) > 0;
+            return style.visibility === 'visible' && Number(style.opacity) > 0;
+          });
+          // Finding one visible graphic is enough. Avoid extracting all page
+          // text on healthy media pages unless the fixture requests a trace.
+          const chars = media && !\(trace) ? -1 : (document.body?.innerText || '').trim().length;
+          const hits = [0.2, 0.5, 0.8].filter(y => {
+            const el = document.elementFromPoint(innerWidth / 2, innerHeight * y);
+            return el && el !== document.body && el !== document.documentElement;
           }).length;
-          return { chars: (document.body?.innerText || '').trim().length, media,
-                   width: innerWidth, height: innerHeight };
+          return { chars, media: Number(media), hits, width: innerWidth, height: innerHeight };
         })()
         """
         var answered = false
@@ -194,7 +225,9 @@ final class WebModel: ObservableObject {
         }
         webView.evaluateJavaScript(ask) { [weak self, weak webView] result, error in
             answered = true
-            guard let webView, self?.webView === webView, !webView.isLoading else { return }
+            guard let self, let webView, self.watchGeneration == generation, self.probingView === webView else { return }
+            self.probingView = nil
+            guard self.webView === webView, !webView.isLoading else { return }
             if let error = error as NSError? {
                 record("PAGE PROBE ERROR: \(error.domain) \(error.code), \(viewSize)")
                 return
@@ -204,7 +237,8 @@ final class WebModel: ObservableObject {
                 record("PAGE PROBE ERROR: unexpected response, \(viewSize)")
                 return
             }
-            let summary = "\(chars) chars, \(media) media, page \(width)x\(height), \(viewSize)"
+            let textCount = chars < 0 ? "unchecked" : String(chars)
+            let summary = "\(textCount) chars, \(media) media, hits=\(page["hits"] ?? 0)/3, page \(width)x\(height), \(viewSize)"
             if ProcessInfo.processInfo.systemUptime - started >= 4 {
                 record("PAGE PROBE ANSWERED LATE: \(summary)")
             }
@@ -213,12 +247,12 @@ final class WebModel: ObservableObject {
             }
             if chars < 15 && media == 0 {
                 record("PAGE LOOKS EMPTY: \(summary)")
-            } else if UserDefaults.standard.bool(forKey: "watchPageTrace") {
+            } else if trace {
                 DebugLog.write("PAGE PROBE OK: \(summary)")
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak webView] in
-            if !answered, let webView, self?.webView === webView, !webView.isLoading {
+            if !answered, let webView, self?.watchGeneration == generation, self?.webView === webView, !webView.isLoading {
                 record("PAGE DID NOT ANSWER in 4 s, \(viewSize)")
             }
         }

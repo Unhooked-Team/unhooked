@@ -397,6 +397,9 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     // MARK: - Loading state
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        #if DEBUG
+        model.pageLoadBegan()
+        #endif
         // A new page: forget what the old one said about pulling.
         pagePullAllowed = nil
         fingerPull = false
