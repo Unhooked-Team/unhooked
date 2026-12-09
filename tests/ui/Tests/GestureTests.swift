@@ -10,7 +10,7 @@ import XCTest
 /// Most tests use small pages of our own (tests/ui/pages) shown under an Instagram address, so the
 /// layout is known and nothing in the account is touched. Only the feed tests open the real feed.
 final class GestureTests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: ProcessInfo.processInfo.environment["UNHOOKED_APP_ID"] ?? "com.panagisxydis.unhooked")
+    private let app = XCUIApplication(bundleIdentifier: ProcessInfo.processInfo.environment["UNHOOKED_APP_ID"] ?? "com.unhookedteam.unhooked.dev")
     private let out = ProcessInfo.processInfo.environment["UNHOOKED_UI_OUT"] ?? "/tmp/unhooked-ui"
     private var pages: String { ProcessInfo.processInfo.environment["UNHOOKED_PAGES"] ?? "/tmp/unhooked-ui-pages" }
 
@@ -790,6 +790,43 @@ final class GestureTests: XCTestCase {
         openMenu()
         app.buttons["Off"].firstMatch.tap()
         sleep(1)
+    }
+
+    /// Lab switches that are on by default (smooth swipe back, own bottom bar, live messages) ask before
+    /// going off. "Keep it on" leaves the switch on; "Turn off" turns it off.
+    func testLabOffWarning() {
+        launch("lab-off-warning", page: "plain.html", path: "/", extra: ["-openSettings", "YES"], wait: 3)
+        let lab = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lab")).firstMatch
+        var tries = 0
+        while !lab.isHittable && tries < 4 { app.swipeUp(); tries += 1 }
+        lab.tap()
+        sleep(1)
+        let toggle = app.switches["Smooth swipe back"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let alert = app.alerts["Turn off Smooth swipe back?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3), "No warning when turning it off")
+        shot("lab-off-warning-1")
+        alert.buttons["Keep it on"].tap()
+        sleep(1)
+        XCTAssertEqual(toggle.value as? String, "1", "Keep it on should leave it on")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Off:")).firstMatch.exists)
+        // Off for real: the warning under the switch stays while it is off. Then on again.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        alert.buttons["Turn off"].tap()
+        sleep(1)
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Off: the page you just left")).firstMatch.exists,
+                      "No lasting warning under the switch while it is off")
+        shot("lab-off-warning-2-off")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        sleep(1)
+        XCTAssertEqual(toggle.value as? String, "1")
+        // The testing switches live one screen further in.
+        app.swipeUp()
+        app.buttons["Troubleshooting"].firstMatch.tap()
+        XCTAssertTrue(app.switches["Bare mode"].waitForExistence(timeout: 3))
+        shot("lab-off-warning-3-troubleshooting")
     }
 
     /// Settings: the Lab and About are screens of their own, and calls are a switch in the Lab.

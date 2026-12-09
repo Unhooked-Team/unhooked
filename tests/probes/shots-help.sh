@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.." || exit 1
 OUT=tests/probes/out/help
 mkdir -p $OUT; rm -f $OUT/*.png
 P=$(pwd)/tests/ui/pages
-ID=com.panagisxydis.unhooked
+ID=com.unhookedteam.unhooked.dev
 xcrun simctl boot 'iPhone 17' >/dev/null 2>&1
 xcrun simctl install 'iPhone 17' /tmp/unhooked-dd/Build/Products/Debug-iphonesimulator/Unhooked.app
 shot() { name=$1; shift; xcrun simctl terminate booted $ID >/dev/null 2>&1; xcrun simctl launch booted $ID "$@" >/dev/null; sleep ${WAIT:-4}; xcrun simctl io booted screenshot $OUT/$name.png >/dev/null 2>&1; }

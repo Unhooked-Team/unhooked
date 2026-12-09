@@ -4,6 +4,14 @@ import SwiftUI
 struct LabView: View {
     @ObservedObject var model: WebModel
     private let store = RuleStore.shared
+    /// A switch that is on by default because it works better, waiting for "Turn off" to be confirmed.
+    @State private var offWarning: OffWarning?
+
+    private struct OffWarning {
+        let name: String
+        let keyPath: ReferenceWritableKeyPath<RuleStore, Bool>
+        let why: String
+    }
 
     var body: some View {
         Form {
@@ -50,14 +58,22 @@ struct LabView: View {
             }
 
             Section {
-                Toggle("Smooth swipe back", isOn: toggle(\.smoothSwipe))
+                Toggle("Smooth swipe back", isOn: recommended(\.smoothSwipe, "Smooth swipe back",
+                    why: "It's on by default because it works better: without it, the page you just left flashes for a moment when you swipe back. Only turn it off if swiping back feels wrong."))
+                if !store.smoothSwipe {
+                    offNote("Off: the page you just left can flash for a moment when you swipe back.")
+                }
             } header: {
                 Text("Experiments")
             } footer: {
                 Text("When you swipe back, Unhooked shows its own picture of the previous page and holds it until Instagram has finished drawing, so the old page never flashes. If swiping back ever feels wrong, switch this off to get the standard iPhone gesture.")
             }
             Section {
-                Toggle("Unhooked's own bottom bar", isOn: toggle(\.ownBar))
+                Toggle("Unhooked's own bottom bar", isOn: recommended(\.ownBar, "Unhooked's own bottom bar",
+                    why: "It's on by default because it works better: it answers a tap at once, stays in the messages list and holds the Liquid Glass bar. Without it you get Instagram's own bar back."))
+                if !store.ownBar {
+                    offNote("Off: Instagram's own bar is back. It reacts more slowly and is missing in the messages list.")
+                }
             } footer: {
                 Text("Answers a tap at once and is also there in the messages list. Switch it off to get Instagram's bar back, with the gear in the old Reels slot.")
             }
@@ -72,7 +88,11 @@ struct LabView: View {
             }
 
             Section {
-                Toggle("Live messages", isOn: toggle(\.liveKeyboard))
+                Toggle("Live messages", isOn: recommended(\.liveKeyboard, "Live messages",
+                    why: "It's on by default because it works better: the messages and the message box move together with the keyboard. Without it the chat jumps when the keyboard opens or closes."))
+                if !store.liveKeyboard {
+                    offNote("Off: the chat jumps when the keyboard opens or closes.")
+                }
             } header: {
                 Text("Keyboard")
             } footer: {
@@ -80,9 +100,72 @@ struct LabView: View {
             }
 
             Section {
+                NavigationLink("Troubleshooting") { TroubleshootingView(model: model) }
+            } footer: {
+                Text("Tools for finding out where a problem comes from. Not needed day to day.")
+            }
+        }
+        .navigationTitle("Lab")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert(offWarning.map { "Turn off \($0.name)?" } ?? "",
+               isPresented: Binding(get: { offWarning != nil }, set: { if !$0 { offWarning = nil } }),
+               presenting: offWarning) { warning in
+            Button("Turn off", role: .destructive) {
+                store[keyPath: warning.keyPath] = false
+                model.settingsEdits += 1
+                offWarning = nil
+            }
+            Button("Keep it on", role: .cancel) { offWarning = nil }
+        } message: { warning in
+            Text(warning.why)
+        }
+    }
+
+    /// Under a switch that is on by default, while it is off: what is missing now. Stays until it is on again.
+    private func offNote(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.footnote)
+            .foregroundStyle(.orange)
+    }
+
+    /// A switch that is on by default because it works better. Turning it on happens at once; turning
+    /// it off asks first, and says why it is on. The switch stays on until "Turn off" is tapped.
+    private func recommended(_ keyPath: ReferenceWritableKeyPath<RuleStore, Bool>, _ name: String,
+                             why: String) -> Binding<Bool> {
+        Binding(
+            get: { store[keyPath: keyPath] },
+            set: { newValue in
+                if newValue {
+                    store[keyPath: keyPath] = true
+                    model.settingsEdits += 1
+                } else {
+                    offWarning = OffWarning(name: name, keyPath: keyPath, why: why)
+                }
+            }
+        )
+    }
+
+    /// A switch for one of the store's on/off settings. The page is rebuilt when Settings closes.
+    private func toggle(_ keyPath: ReferenceWritableKeyPath<RuleStore, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { store[keyPath: keyPath] },
+            set: { newValue in
+                store[keyPath: keyPath] = newValue
+                model.settingsEdits += 1
+            }
+        )
+    }
+}
+
+/// Settings > Lab > Troubleshooting: switches that only help to find out where a problem comes from.
+struct TroubleshootingView: View {
+    @ObservedObject var model: WebModel
+    private let store = RuleStore.shared
+
+    var body: some View {
+        Form {
+            Section {
                 Toggle("Bare mode", isOn: toggle(\.bareMode))
-            } header: {
-                Text("Testing")
             } footer: {
                 Text("Loads Instagram with none of Unhooked's changes, Reels included. Only for checking whether a glitch comes from Unhooked or from Instagram's site. A gear floats bottom right to get back here.")
             }
@@ -92,11 +175,10 @@ struct LabView: View {
                 Text("A few lines of small text in the top left corner that show what the scrolling is doing. If the page ever refuses to scroll, take a screenshot while it is stuck.")
             }
         }
-        .navigationTitle("Lab")
+        .navigationTitle("Troubleshooting")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// A switch for one of the store's on/off settings. The page is rebuilt when Settings closes.
     private func toggle(_ keyPath: ReferenceWritableKeyPath<RuleStore, Bool>) -> Binding<Bool> {
         Binding(
             get: { store[keyPath: keyPath] },

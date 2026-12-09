@@ -162,6 +162,15 @@ struct GlassBottomBar: View {
         return bottom > 0 ? bottom - 23 : -12
     }()
 
+    /// Apple's plain glass comes out mid grey over a dark page. Instagram's dark bar is tinted almost to
+    /// black (measured on W's phone, 9 Dec 2026: bar 17 of 255 over a page of 15, ours was 47), so in
+    /// dark the glass gets a black tint. In light the plain glass is kept. (The phone darkens the tint far
+    /// more than the simulator. On W's phone: no tint 47, 0.29 gave 20, 0.4 gave 9, 0.62 gave 0; 0.32 for 17.)
+    private var glass: Glass {
+        dark ? .regular.tint(Color.black.opacity(Self.darkTint)).interactive() : .regular.interactive()
+    }
+    static let darkTint = 0.32
+
     var body: some View {
         HStack(spacing: 0) {
             if !messagesOnly {
@@ -193,7 +202,7 @@ struct GlassBottomBar: View {
         .padding(4)
         .frame(height: 58)
         .foregroundStyle(.primary)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(glass, in: .capsule)
         .padding(.horizontal, 22)
         .offset(y: Self.lift)
         .environment(\.colorScheme, dark ? .dark : .light)
@@ -216,7 +225,9 @@ struct GlassBottomBar: View {
                 .background {
                     // The lighter capsule behind the selected button. One shape, it slides between buttons.
                     if on {
-                        Capsule().fill(Color.primary.opacity(0.1))
+                        // Over the darker glass in dark mode it needs more white to come out as Instagram's (66 of 255;
+                        // on the phone 0.26 over a bar of 9 gave 73).
+                        Capsule().fill(Color.primary.opacity(dark ? 0.21 : 0.1))
                             .matchedGeometryEffect(id: "selected", in: selection)
                     }
                 }
