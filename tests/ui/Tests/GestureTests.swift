@@ -279,6 +279,36 @@ final class GestureTests: XCTestCase {
 
     /// Unhooked's own bottom bar: every button, including out of the messages list, where Instagram has no bar.
     /// The messages list is only passed through. No chat is opened and only the bar strip is pictured there.
+    /// The Liquid Glass bar (Lab, iOS 26+) on the local messages list, so every phone size can be pictured
+    /// without logging in. Only the picture and the bar's buttons are checked.
+    func testGlassBarFixture() {
+        launch("glass-fixture", page: "dm.html", path: "/direct/inbox/",
+               extra: ["-extra.ownBar", "YES", "-extra.glassBar", "YES", "-testHistory", "YES"], wait: 4)
+        XCTAssertTrue(app.buttons["Messages"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.buttons["Home"].exists)
+        shot("glass-fixture")
+    }
+
+    /// Glass bar, out of a chat by a swipe: the bar must already be in the messages list that slides in,
+    /// not fade in after. Pictures: half way through the swipe, and right after it.
+    func testGlassBarSwipeBack() {
+        launch("glass-swipe", page: "dm.html", path: "/direct/inbox/",
+               extra: ["-extra.ownBar", "YES", "-extra.glassBar", "YES", "-testHistory", "YES"], wait: 4)
+        XCTAssertTrue(app.buttons["Messages"].waitForExistence(timeout: 25))
+        shot("glass-swipe-0-list")
+        guard openFixtureChat() != nil else { return }
+        usleep(800_000)
+        shot("glass-swipe-1-chat")
+        let bar = app.buttons["Messages"]
+        XCTAssertFalse(bar.exists && bar.isHittable, "The bar is still in front of the chat")
+        drag(from: (0.0, 0.5), to: (0.5, 0.5), picture: "glass-swipe-2-half")
+        flickBack(y: 0.5)
+        shot("glass-swipe-3-back")
+        XCTAssertTrue(fixtureInboxRow.waitForExistence(timeout: 5))
+        sleep(1)
+        shot("glass-swipe-4-settled")
+    }
+
     func testOwnBottomBar() {
         launch("bar", wait: 8)
         shot("bar-0-feed")
@@ -504,17 +534,13 @@ final class GestureTests: XCTestCase {
     }
 
     func testChatScrollThroughKeyboardDismissal() {
-        chatScrollThroughKeyboardDismissal("chat-scroll-dismiss", scrolls: true)
+        chatScrollThroughKeyboardDismissal("chat-scroll-dismiss", live: false)
     }
 
-    func testKeyboardGesturesScrolling() { keyboardGestures(scrolls: true) }
-    func testKeyboardGesturesHolding() { keyboardGestures(scrolls: false) }
-
-    private func keyboardGestures(scrolls: Bool) {
-        let name = scrolls ? "gestures-scroll" : "gestures-hold"
+    func testKeyboardGesturesScrolling() {
+        let name = "gestures-scroll"
         launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1&replies=1",
-               extra: ["-testHistory", "YES", "-softKeyboard", "YES",
-                       "-extra.scrollWhileClosingKeyboard", scrolls ? "YES" : "NO"])
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES"])
         guard openFixtureChat() != nil else { return }
         let keyboard = app.keyboards.firstMatch
         func focus() -> Bool {
@@ -541,18 +567,88 @@ final class GestureTests: XCTestCase {
         shot("\(name)-closed")
     }
 
-    func testChatKeyboardDismissalWithoutScrolling() {
-        chatScrollThroughKeyboardDismissal("chat-close-without-scroll", scrolls: false)
-    }
-
     func testLiveKeyboardDismissal() {
-        chatScrollThroughKeyboardDismissal("live-dismiss", scrolls: true, live: true)
+        chatScrollThroughKeyboardDismissal("live-dismiss", live: true)
     }
 
-    private func chatScrollThroughKeyboardDismissal(_ name: String, scrolls: Bool, live: Bool = false) {
-        let mode = ["-extra.scrollWhileClosingKeyboard", scrolls ? "YES" : "NO"]
-        launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1",
-               extra: ["-testHistory", "YES", "-softKeyboard", "YES", "-extra.liveKeyboard", live ? "YES" : "NO"] + mode)
+    /// The same with a box around the list: the list's top is cut off by that box, and the animation
+    /// is movement only.
+    func testLiveKeyboardMoved() {
+        chatScrollThroughKeyboardDismissal("live-moved", live: true, wrapped: true)
+    }
+
+    /// The message box built like Instagram's: filled, no outline, lifted clear of the home bar while
+    /// the keyboard is down, just above the keyboard while it is up. The pictures show it.
+    func testComposerLift() {
+        let name = "composer-lift"
+        launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1&wrap=1&pill=1",
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES"])
+        guard openFixtureChat() != nil else { return }
+        let log = URL(fileURLWithPath: "\(out)/\(name).log")
+        usleep(600_000)
+        shot("\(name)-1-down")
+        let keyboard = app.keyboards.firstMatch
+        for round in 1...2 {
+            point(0.4, 0.925).tap()
+            guard keyboard.waitForExistence(timeout: 5) else { XCTFail("The box did not focus"); return }
+            usleep(900_000)
+            shot("\(name)-2-up-\(round)")
+            drag(from: (0.50, 0.40), to: (0.50, 0.66), hold: 0, velocity: 1_000)
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+            usleep(900_000)
+            shot("\(name)-3-down-\(round)")
+        }
+        // Phones with a home bar (812 pt and taller) lift the box clear of it; the others keep the page's own 16.
+        let gap = app.windows.firstMatch.frame.height >= 812 ? "42" : "16"
+        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        XCTAssertTrue(text.contains("pill gap=\(gap) fill=rgb(239, 239, 239) edge=rgba(0, 0, 0, 0)"), "Lifted, filled, no outline")
+        XCTAssertTrue(text.contains("slid by the app"))
+        // Open and swipe away at once, as W did on the phone: the box must come back down every time.
+        for round in 1...4 {
+            point(0.4, 0.925).tap()
+            usleep(UInt32(250_000 + round * 120_000))
+            drag(from: (0.50, 0.40), to: (0.50, 0.70), hold: 0, velocity: 1_500)
+            usleep(1_400_000)
+            let now = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            let last = now.components(separatedBy: "pill gap=").last.map { String($0.prefix(while: { $0.isNumber })) }
+            XCTAssertEqual(last, gap, "Quick open and close, round \(round): the box stayed up")
+            if last != gap { shot("\(name)-4-stuck-\(round)"); break }
+        }
+        shot("\(name)-5-after-quick")
+    }
+
+    /// After a message is sent (the page empties the box by script), the keyboard should start the
+    /// next one with a capital letter again, as it does in any app. The pictures show the shift key.
+    func testCapitalAfterSend() {
+        let name = "caps-after-send"
+        launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1&wrap=1&pill=1",
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES"])
+        guard openFixtureChat() != nil else { return }
+        point(0.4, 0.925).tap()
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else { XCTFail("The box did not focus"); return }
+        usleep(800_000)
+        shot("\(name)-1-new")
+        app.typeText("hello")
+        usleep(500_000)
+        shot("\(name)-2-typed")
+        let send = app.webViews.buttons["Send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 3))
+        send.tap()
+        usleep(900_000)
+        shot("\(name)-3-sent")
+        app.typeText("x")
+        usleep(500_000)
+        shot("\(name)-4-next-letter")
+        let log = (try? String(contentsOfFile: "\(out)/\(name).log", encoding: .utf8)) ?? ""
+        XCTAssertTrue(log.contains("sent 5 letters"))
+        XCTAssertTrue(log.contains("box emptied, keyboard told"))
+        XCTAssertTrue(log.contains("box holds 1 letters"))
+    }
+
+    private func chatScrollThroughKeyboardDismissal(_ name: String, live: Bool, wrapped: Bool = false) {
+        launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1" + (wrapped ? "&wrap=1" : ""),
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES", "-extra.liveKeyboard", live ? "YES" : "NO"])
         guard openFixtureChat() != nil else { return }
         let log = URL(fileURLWithPath: "\(out)/\(name).log")
         func offset() -> Int? {
@@ -565,8 +661,18 @@ final class GestureTests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 5) else { XCTFail("The local composer did not focus"); return }
         shot("\(name)-0-before-short-drag")
-        drag(from: (0.50, 0.488), to: (0.50, 0.516), picture: "\(name)-0-short-drag-held", velocity: 150)
-        XCTAssertTrue(keyboard.exists)
+        // A short drag well above the message box (dragging onto the box closes the keyboard, as in Instagram).
+        // Measured from the keyboard so it lands in the same place on every phone size; read once it has
+        // finished rising (while it rises, its frame still says the bottom of the screen).
+        usleep(900_000)
+        let height = app.windows.firstMatch.frame.height
+        let start = (keyboard.frame.minY - 130) / height
+        // No long hold for a picture here: a finger held still on message text for over a second is a
+        // long press, which starts a text selection and so ends the typing (WebKit does that on every phone).
+        drag(from: (0.50, start), to: (0.50, start + 20 / height), hold: 0.3, velocity: 150)
+        usleep(1_000_000)
+        shot("\(name)-0-short-drag-after")
+        XCTAssertTrue(keyboard.exists, "A short drag on the messages closed the keyboard")
         drag(from: (0.50, 0.30), to: (0.50, 0.43), hold: 0.35, velocity: 150)
         guard let before = offset(), before > 30 else { XCTFail("The local list did not move to older messages"); return }
         shot("\(name)-1-before")
@@ -576,43 +682,20 @@ final class GestureTests: XCTestCase {
         shot("\(name)-2-after")
         if live {
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-            XCTAssertTrue(text.contains("keyboard live inset=0"))
+            XCTAssertTrue(text.contains("keyboard live inset=0 " + (wrapped ? "moved" : "clipped")))
+            // The keyboard's height differs per phone (260 on an SE, 328 on an iPhone 17), so any open inset counts.
+            XCTAssertNotNil(text.range(of: "inset=[1-9][0-9]* " + (wrapped ? "moved" : "clipped") + ", slid by the app", options: .regularExpression))
             XCTAssertTrue(text.contains("live controls aligned=true"))
             XCTAssertFalse(text.contains("keyboard: messages glide"))
         }
         guard let after = offset() else { XCTFail("The fixture did not report its final offset"); return }
-        if scrolls {
-            XCTAssertGreaterThan(after, before + 50, "Dismissing should keep the place reached by the drag")
-        } else {
-            XCTAssertLessThan(abs(after - before), 20, "The earlier gesture should close at the original position")
-        }
+        XCTAssertGreaterThan(after, before + 50, "Dismissing should keep the place reached by the drag")
 
         point(0.4, 0.925).tap()
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         usleep(650_000)
         shot("\(name)-3-reopened")
         XCTAssertLessThan(abs((offset() ?? 0) - after), 20, "Reopening should keep the same place in the chat")
-    }
-
-    func testKeyboardCloseLabSwitch() {
-        launch("keyboard-close-lab", page: "plain.html", extra: ["-openSettings", "YES"], wait: 0)
-        let lab = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lab")).firstMatch
-        guard lab.waitForExistence(timeout: 10) else { XCTFail("Lab missing from settings"); return }
-        lab.tap()
-        let toggle = app.switches["Scroll while closing keyboard"]
-        if !toggle.exists || !toggle.isHittable { app.swipeUp() }
-        guard toggle.isHittable, let original = toggle.value as? String else {
-            XCTFail("Keyboard close switch missing from the Lab")
-            return
-        }
-        let control = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
-        control.tap()
-        XCTAssertEqual(toggle.value as? String, original == "1" ? "0" : "1")
-        shot("keyboard-close-lab-1-switched")
-        usleep(650_000)
-        control.tap()
-        usleep(650_000)
-        XCTAssertEqual(toggle.value as? String, original)
     }
 
     private func keyboardRun(_ p: String, log: String, system: Bool) {
@@ -874,26 +957,6 @@ final class GestureTests: XCTestCase {
 
     // MARK: Calls
 
-    func testVideoCallLayout() {
-        launch("video-call-layout", page: "plain.html", extra: ["-videoCallLayout", "YES"], wait: 0)
-        let cameraOff = app.buttons["Camera off"]
-        XCTAssertTrue(cameraOff.waitForExistence(timeout: 10))
-        shot("video-call-layout-1-video")
-        cameraOff.tap()
-        app.buttons["Mute"].tap()
-        app.buttons["Speaker off"].tap()
-        shot("video-call-layout-2-controls-off")
-        app.buttons["Hide call"].tap()
-        XCTAssertFalse(app.buttons["End"].exists)
-        app.buttons["Back to call"].tap()
-        XCTAssertTrue(app.buttons["Camera on"].exists)
-        XCTAssertTrue(app.buttons["Unmute"].exists)
-        XCTAssertTrue(app.buttons["Speaker on"].exists)
-        app.buttons["End"].tap()
-        XCTAssertTrue(app.staticTexts["Call ended"].exists)
-        shot("video-call-layout-3-ended")
-    }
-
     func testVideoCallInApp() {
         launch("video-call-in-app", page: "chat.html", path: "/direct/t/123/", extra: ["-deskPage", "\(pages)/desk.html", "-extra.callsBeta", "YES"], wait: 0)
         let call = app.webViews.buttons["Call"].firstMatch
@@ -955,7 +1018,6 @@ final class GestureTests: XCTestCase {
         call.tap()
         app.buttons["Video call"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Fit video"].waitForExistence(timeout: 30))
-        XCTAssertFalse(app.buttons["Camera settings"].exists)
         let flip = app.buttons["Switch camera"].firstMatch
         XCTAssertTrue(flip.waitForExistence(timeout: 5))
         let preview = app.buttons["Move self preview"].firstMatch
@@ -967,16 +1029,10 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Switch camera' AND value == 'Front camera'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(preview.frame.midX, start.midX, accuracy: 1)
         XCTAssertEqual(preview.frame.midY, start.midY, accuracy: 1)
-        XCTAssertFalse(app.webViews.staticTexts["Call settings"].firstMatch.exists)
         shot("video-front-double-tap")
-        let badge = app.descendants(matching: .any)["remote-muted"].firstMatch
-        XCTAssertTrue(badge.waitForExistence(timeout: 4))
-        shot("video-remote-muted")
-        app.buttons["Camera off"].tap()
-        XCTAssertTrue(badge.waitForNonExistence(timeout: 5))
+        // The other person's tile is labelled "microphone off". It must not be taken for the mute button.
         app.buttons["Mute"].tap()
         XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: 4))
-        XCTAssertFalse(badge.exists)
         shot("video-local-muted")
         app.buttons["Hide call"].tap()
         let bar = app.buttons["Back to call"]

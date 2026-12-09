@@ -13,7 +13,8 @@ struct ContentView: View {
         // hidden behind the bar, which lies over the page for that moment. The chat is then drawn at
         // its full height from the first frame, and all that happens when it appears is the bar going.
         let barOver = showBar && model.barOverPage
-        let shortPage = showBar && !barOver
+        // The Liquid Glass bar floats over the page, which then runs all the way down underneath it.
+        let shortPage = showBar && !barOver && !model.glassBar
         // The bar sits at the bottom, behind the page. Where the bar belongs the page stops above it.
         // Elsewhere (a chat, a story) the page covers it, and it shows again the moment the page slides away.
         return ZStack(alignment: .bottom) {
@@ -24,7 +25,19 @@ struct ContentView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            if model.barInstalled && model.failure == nil {
+            if model.barInstalled && model.failure == nil, model.glassBar, #available(iOS 26.0, *) {
+                GlassBottomBar(bar: model.bar, dark: isDark(model.topColor ?? model.pageColor),
+                               messagesOnly: RuleStore.shared.active.messagesOnly,
+                               go: { model.go($0) }, openSettings: { model.showSettings = true })
+                    // No fade either way, like the normal bar that the page simply covers: going into a chat
+                    // the chat takes its place at once, and on the way back the bar is already in the
+                    // picture of the page that slides in (see currentPicture in SwipeBack), so the real
+                    // one takes over from it without a change.
+                    .opacity(showBar ? 1 : 0)
+                    .allowsHitTesting(showBar)
+                    .accessibilityHidden(!showBar)
+                    .zIndex(2)
+            } else if model.barInstalled && model.failure == nil {
                 BottomBar(bar: model.bar, color: model.topColor ?? model.pageColor,
                           messagesOnly: RuleStore.shared.active.messagesOnly,
                           go: { model.go($0) }, openSettings: { model.showSettings = true })
@@ -48,7 +61,7 @@ struct ContentView: View {
                          dismiss: { model.callMenu = nil })
             }
         }
-        .animation(.easeOut(duration: 0.12), value: model.callMenu)
+        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: model.callMenu)
         // Fill the strips at the top and bottom with the page's own colour, so there are no bars.
         .background(
             // Only the strip behind the status bar is ours to paint. It takes the colour of the page's top edge.
@@ -245,6 +258,12 @@ struct ContentView: View {
     }
 }
 
+private func isDark(_ color: UIColor) -> Bool {
+    var white: CGFloat = 0
+    color.getWhite(&white, alpha: nil)
+    return white < 0.5
+}
+
 /// Keep the same web view mounted through every state, including minimisation.
 struct PopupWindow: View {
     @ObservedObject var model: WebModel
@@ -300,8 +319,9 @@ struct PopupWindow: View {
             }
             VStack {
                 header(fallback)
-                if model.toast == "Camera switch unavailable" {
-                    Text("Camera switch unavailable").font(.subheadline)
+                // The page's own toast lies under this screen, so a notice during the call shows here.
+                if let toast = model.toast, model.popup === webView {
+                    Text(toast).font(.subheadline)
                         .padding(12).background(.black.opacity(0.8), in: Capsule())
                 }
                 Spacer()
@@ -311,8 +331,7 @@ struct PopupWindow: View {
                         .padding(.bottom, 12)
                 }
             }
-            CallPreviewDragTarget(active: page.selfPreview, calls: model.calls,
-                                  mutedPeer: page.remoteMuted && !fallback ? model.callPeer.displayName : nil)
+            CallPreviewDragTarget(active: page.selfPreview, calls: model.calls)
         }
         .foregroundStyle(.white)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: page.remoteVideo)
@@ -381,30 +400,12 @@ struct PopupWindow: View {
 private struct CallPreviewDragTarget: View {
     let active: Bool
     let calls: CallDesk
-    let mutedPeer: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var left = false
     @State private var top = false
     @State private var translation = CGSize.zero
 
     var body: some View {
-        if let mutedPeer {
-            HStack(spacing: 7) {
-                Image(systemName: "mic.slash.fill").foregroundStyle(.white)
-                    .frame(width: 26, height: 26).background(Color.red, in: Circle())
-                Text(mutedPeer + " muted").font(.subheadline.weight(.semibold))
-                    .lineLimit(1).truncationMode(.middle)
-            }
-            .padding(.leading, 6).padding(.trailing, 13).padding(.vertical, 6)
-            .background(.black.opacity(0.78), in: Capsule())
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("remote-muted")
-            .padding(.trailing, active && !left && !top ? 122 : 14)
-            .padding(.leading, active && left && !top ? 122 : 14)
-            .padding(.bottom, 110)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .allowsHitTesting(false)
-        }
         if active {
             GeometryReader { stage in
                 let size = stage.size

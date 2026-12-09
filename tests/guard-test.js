@@ -7,8 +7,7 @@ const file = JSON.parse(rules);
 function resolve(overrides) {
   overrides = overrides || {};
   const active = { home: file.home, hide: [], pages: [], hideFixedWithText: [], hideArticlesWithText: [], blockPaths: [], dropFeedItems: [], hideGroupsWithHeading: [], feedEndNote: null, dmReels: 'one', settingsButton: file.settingsButton, greyscale: !!overrides.greyscale, debug: !!overrides.debug, ownBar: !!overrides.ownBar, callButton: !!overrides.callButton };
-  active.scrollWhileClosingKeyboard = overrides.scrollWhileClosingKeyboard !== false;
-  active.waitForInbox = !!overrides.waitForInbox;
+  active.liveKeyboard = !!overrides.liveKeyboard;
   file.blocks.forEach(b => {
     const on = b.locked ? true : (b.id in overrides ? overrides[b.id] : b.default);
     if (!on) return;
@@ -50,6 +49,8 @@ function run(startPath, overrides) {
   };
   const window = { dispatchEvent(e) { log.push('event:' + e.type); if (listeners['win:' + e.type]) listeners['win:' + e.type](e); }, scrollTo() { log.push('scrollTop'); }, addEventListener(n, f) { listeners['win:' + n] = f; }, webkit: { messageHandlers: { unhooked: { postMessage(m) { messages.push(m); } } } } };
   const ctx = { window, document, location, history, URL, String, RegExp, PopStateEvent: function (type) { this.type = type; }, setInterval(f) { return intervals.push(f); }, clearInterval(id) { intervals[id - 1] = () => {}; }, setTimeout() {}, innerHeight: 800, innerWidth: 400, getComputedStyle: () => ({ position: 'static', overflowY: 'visible' }) };
+  // Like setTimeout above: frames never come by themselves, a test that wants them swaps this.
+  window.requestAnimationFrame = function () {};
   vm.createContext(ctx);
   vm.runInContext(src, ctx);
   return { log, listeners, styles, location, history, attrs, messages, ctx, intervals };
@@ -398,7 +399,7 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
 
 // Back can remove the chat before the first inbox row exists.
 {
-  const inbox = run('/direct/inbox/', { waitForInbox: true });
+  const inbox = run('/direct/inbox/');
   const frames = [];
   let row = null, top = 40;
   inbox.ctx.window.requestAnimationFrame = f => frames.push(f);
@@ -437,8 +438,8 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
 
 // 18. keyboard: a flick down on the message box ends the typing
 {
-  function typing(active, scrollWhileClosingKeyboard = true) {
-    const r = run('/direct/t/123/', { scrollWhileClosingKeyboard });
+  function typing(active) {
+    const r = run('/direct/t/123/');
     let blurred = 0;
     let prevented = 0;
     const strip = { parentElement: null, getBoundingClientRect: () => ({ width: 400, top: 690, bottom: 746 }), contains: t => t === box };
@@ -454,15 +455,12 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
       start: (x, y) => r.listeners['doc:touchstart'](at(x, y)), move: (x, y) => r.listeners['doc:touchmove'](at(x, y)),
       startAbove: (x, y) => r.listeners['doc:touchstart'](above(x, y)), moveAbove: (x, y) => r.listeners['doc:touchmove'](above(x, y)) };
   }
-  for (const scrolls of [true, false]) {
-    for (const distance of [8, 18, 27, 35, 44]) {
-      const drag = typing(true, scrolls);
-      drag.startAbove(150, 630);
-      drag.moveAbove(150, 630 + distance);
-      drag.moveAbove(150, 610);
-      check('keyboard: reverse before strip, scroll=' + scrolls + ', distance=' + distance,
-        drag.blurred() === 0 && drag.prevented() === (scrolls ? 0 : 2));
-    }
+  for (const distance of [8, 18, 27, 35, 44]) {
+    const drag = typing(true);
+    drag.startAbove(150, 630);
+    drag.moveAbove(150, 630 + distance);
+    drag.moveAbove(150, 610);
+    check('keyboard: reverse before strip, distance=' + distance, drag.blurred() === 0 && drag.prevented() === 0);
   }
   let k = typing(true);
   k.start(150, 710); k.move(152, 730); k.move(153, 745);
@@ -484,12 +482,6 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   k = typing(true);
   k.startAbove(150, 645); k.moveAbove(150, 670); k.moveAbove(150, 680);
   check('keyboard: a down drag close to the box scrolls naturally and closes at the strip', k.prevented() === 0 && k.blurred() === 1);
-  k = typing(true, false);
-  k.startAbove(150, 645); k.moveAbove(150, 670); k.moveAbove(150, 680);
-  check('keyboard: the earlier Lab mode holds a near drag and closes at the strip', k.prevented() === 2 && k.blurred() === 1);
-  k = typing(true, false);
-  k.start(150, 710); k.move(152, 745);
-  check('keyboard: a drag on the composer also closes in the earlier Lab mode', k.blurred() === 1);
   k = typing(true);
   k.startAbove(150, 660); k.moveAbove(152, 640); k.moveAbove(150, 600);
   check('keyboard: a swipe up over the messages does not', k.blurred() === 0);

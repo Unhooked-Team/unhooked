@@ -81,6 +81,8 @@ final class WebModel: ObservableObject {
     private var keyboardWatcher: KeyboardWatcher?
     /// Which swipe back is in use: the system's (Settings > Lab, "iPhone's own swipe back") or the app's own. The web view is set up differently for each, so this changes only when Settings closes.
     @Published var systemSwipe = RuleStore.shared.smoothSwipe && RuleStore.shared.systemSwipe
+    /// Lab: the Liquid Glass bottom bar (iOS 26 and later). Changes when Settings closes.
+    @Published var glassBar = RuleStore.shared.active.glassBar
     /// The chat that is open, by Instagram's number for it. nil when no chat is open.
     @Published var chatThread: String?
     /// The call button in a chat was tapped: ask "audio or video" before ringing anyone.
@@ -361,6 +363,7 @@ final class WebModel: ObservableObject {
         guard settingsEdits != appliedEdits else { return }
         appliedEdits = settingsEdits
         RuleStore.shared.refresh()
+        glassBar = RuleStore.shared.active.glassBar
         // The other kind of swipe back needs the web view set up anew, which starts the page afresh.
         let wantsSystemSwipe = RuleStore.shared.smoothSwipe && RuleStore.shared.systemSwipe
         if wantsSystemSwipe != systemSwipe {

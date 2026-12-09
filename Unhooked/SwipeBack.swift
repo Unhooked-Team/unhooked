@@ -46,6 +46,9 @@ final class WebContainerView: UIView {
         /// gets shorter or taller, so its messages move with the box wherever it is scrolled to.
         var upside = false
         var live = false
+        /// How far the page lifts the box above the iPhone's home bar while the keyboard is down. It
+        /// goes while typing, so the box ends just above the keyboard as in Instagram's app.
+        var lift: CGFloat = 0
     }
     var typing: Typing?
 
@@ -64,15 +67,25 @@ final class WebContainerView: UIView {
     func discardKeyboardPicture() { kept = nil }
     #if DEBUG
     private var usedKept = false
+    #endif
+    /// Live messages: the page keeps its full height and moves its own list and message box.
     private var liveKeyboard = false
+    /// How far the page moved its list and box up for the keyboard (0: not moved).
+    private var liveInset: CGFloat = 0
+    /// The app itself is sliding the whole page with the keyboard (see `liveSlide`).
+    private var liveSliding = false
+    /// Under the page while it slides: the room it leaves at the bottom shows the page's colour, not
+    /// the bottom bar behind this view (seen in a recording when the keyboard was a moment late).
+    private let floor = UIView()
 
+    /// The page lost hold of the list it was moving: back to a page that ends at the keyboard.
     func liveListLost() {
         guard liveKeyboard else { return }
         liveKeyboard = false
+        liveInset = 0
         typing = nil
         followKeyboard(true)
     }
-    #endif
 
     /// How tall the page may be with the keyboard where the guide says it is.
     private var guideHeight: CGFloat {
@@ -81,12 +94,11 @@ final class WebContainerView: UIView {
 
     /// A keyboard that is simply there (`true`) or simply gone. One that is on its way goes through `keyboardMoves`.
     func followKeyboard(_ follow: Bool) {
-        #if DEBUG
         if !follow && liveKeyboard {
             liveKeyboard = false
+            liveInset = 0
             webView.evaluateJavaScript("window.__unhookedLiveKeyboard?.(0, 0)")
         }
-        #endif
         paceRound += 1
         dropCurtain()
         arrive(up: follow)
@@ -124,26 +136,45 @@ final class WebContainerView: UIView {
         let round = paceRound
         stopPace()
         dropCurtain()
-        #if DEBUG
-        // Leave the viewport full height. Only the list and input move inside it.
+        // Live messages, moved by the app: the real page slides with the keyboard at the screen's own
+        // rate (120 a second on a ProMotion iPhone) and from the keyboard's first frame. Measured on
+        // W's phone (9 Dec): the page's own animation ran at 53 to 63 a second and started up to 65 ms late.
+        if let listTop = typing?.listTop, listTop >= 0, webView.transform.isIdentity, duration > 0.05, window != nil,
+           (inset > 100 && typing?.live == true && !liveKeyboard) || (inset == 0 && liveKeyboard && liveInset > 0) {
+            liveSlide(to: inset, listTop: listTop, lift: min(typing?.lift ?? 0, inset), duration: duration, curve: curve, round: round)
+            #if DEBUG
+            PerfLog.write(String(format: "live %@ by the app, %.0f pt, keyboard %.0f ms", inset > 0 ? "up" : "down",
+                                 inset > 0 ? inset : liveInset, duration * 1000))
+            #endif
+            return
+        }
+        // Live messages, moved by the page itself (the page is being swiped, or nothing said where the list is).
         if liveKeyboard || (inset > 100 && typing?.live == true && webView.transform.isIdentity) {
             liveKeyboard = inset > 0
+            liveInset = inset
             kept = nil
             arrive(up: false)
             let script = "window.__unhookedLiveKeyboard?.(\(Int(inset.rounded())), \(Int(duration * 1000)))"
             webView.evaluateJavaScript(script) { [weak self] value, _ in
                 guard let self, self.paceRound == round else { return }
-                if value as? Bool == true {
-                    DebugLog.write("keyboard live inset=\(Int(inset))")
+                // "moved": movement only. "clipped": the list's top is cut off inside the animation.
+                if let way = value as? String {
+                    #if DEBUG
+                    DebugLog.write("keyboard live inset=\(Int(inset)) \(way)")
+                    PerfLog.write(String(format: "live %@ %@, keyboard %.0f ms, page answered after %.0f ms",
+                                         inset > 0 ? "up" : "down", way, duration * 1000, (CACurrentMediaTime() - started) * 1000))
+                    #endif
                 } else if inset > 0 {
                     self.liveKeyboard = false
+                    self.liveInset = 0
                     self.arrive(up: true)
+                    #if DEBUG
                     DebugLog.write("keyboard live fallback")
+                    #endif
                 }
             }
             return
         }
-        #endif
         guard duration > 0.05, abs(from - to) > 1, window != nil else {
             arrive(up: inset > 0)
             return
@@ -172,6 +203,131 @@ final class WebContainerView: UIView {
     /// above it, and the list stands at its end, so that the newest messages stay just above the box.
     /// Coming up, what the page said must be fresh (the box was just tapped) and the page script sees
     /// to it that the list stands at its end again afterwards. Going down, the list is asked directly.
+    /// Live messages, moved by the app. The page keeps its full height. The whole web view slides with
+    /// the keyboard, in the keyboard's own animation, while a still picture of the chat's header lies
+    /// over the top (the messages slide in under it, as they do in the page's own way). At rest the page
+    /// itself holds the list and the box up (`__unhookedLiveKeyboard` with no animation), so the web
+    /// view can stand in its place again. Every change between the two is made under a still picture
+    /// of the page, so it never shows.
+    ///   Up: slide the page up, then at rest hand the shift over to the page.
+    ///   Down: take the shift back from the page under a picture, slide page and picture down together,
+    ///   and drop the picture once the page has drawn itself in its new state.
+    private func liveSlide(to inset: CGFloat, listTop: CGFloat, lift: CGFloat, duration: TimeInterval, curve: UInt, round: Int) {
+        let up = inset > 0
+        // The box rides `lift` above the bottom while the keyboard is down, and the page drops that
+        // room when it takes over the shift: so the slide itself is that much shorter.
+        let shift = max(0, (up ? inset : liveInset) - lift)
+        guard let headerPicture = webView.snapshotView(afterScreenUpdates: false) else {
+            liveKeyboard = up; liveInset = inset; arrive(up: up)
+            return
+        }
+        let still = up ? nil : webView.snapshotView(afterScreenUpdates: false)
+        let cover = UIView(frame: bounds)
+        let header = UIView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: listTop))
+        UIView.performWithoutAnimation {
+            kept = nil
+            arrive(up: false)
+            cover.isUserInteractionEnabled = false
+            cover.clipsToBounds = true
+            header.clipsToBounds = true
+            header.addSubview(headerPicture)
+            if let still { cover.addSubview(still) }
+            cover.addSubview(header)
+            insertSubview(cover, aboveSubview: webView)
+            floor.isUserInteractionEnabled = false
+            floor.backgroundColor = webView.underPageBackgroundColor ?? .systemBackground
+            floor.frame = CGRect(x: 0, y: bounds.height - shift, width: bounds.width, height: shift)
+            insertSubview(floor, belowSubview: webView)
+            curtain = cover
+            liveSliding = true
+            if !up { webView.transform = CGAffineTransform(translationX: 0, y: -shift) }
+        }
+        // Down: the page lets go of its shift now. The still picture hides it until the page has drawn.
+        var stillGone = still == nil
+        func dropStill() {
+            guard !stillGone else { return }
+            stillGone = true
+            still?.removeFromSuperview()
+        }
+        if !up {
+            liveKeyboard = false
+            liveInset = 0
+            settlePage(inset: 0) { _ in dropStill() }
+        }
+        UIView.animate(withDuration: duration, delay: 0, options: UIView.AnimationOptions(rawValue: curve << 16)) {
+            self.webView.transform = up ? CGAffineTransform(translationX: 0, y: -shift) : .identity
+            still?.transform = CGAffineTransform(translationX: 0, y: shift)
+        } completion: { _ in
+            guard self.paceRound == round, self.curtain === cover else { return }
+            if !up {
+                dropStill()
+                self.endLiveSlide()
+                return
+            }
+            // At rest: the page takes over the shift, under a still picture of how it looks right now.
+            guard let held = self.webView.snapshotView(afterScreenUpdates: false) else {
+                self.endLiveSlide(); self.liveKeyboard = false; self.arrive(up: true)
+                return
+            }
+            UIView.performWithoutAnimation {
+                held.frame.origin.y = -shift
+                cover.insertSubview(held, belowSubview: header)
+                self.webView.transform = .identity
+            }
+            // Counted as the page's from the moment it is asked, not when it answers: a keyboard that
+            // goes again in between (open and swipe away quickly) must find the shift to take back.
+            // Otherwise the page was left holding the list up with no keyboard (W's phone, 9 Dec).
+            self.liveKeyboard = true
+            self.liveInset = inset
+            self.settlePage(inset: inset) { took in
+                if !took, self.liveInset == inset, self.liveKeyboard {
+                    self.liveKeyboard = false
+                    self.liveInset = 0
+                }
+                guard self.paceRound == round, self.curtain === cover else { return }
+                if took {
+                    self.endLiveSlide()
+                } else {
+                    // The page could not take it over: it ends at the keyboard instead.
+                    self.liveKeyboard = false
+                    self.liveInset = 0
+                    self.arrive(up: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        if self.curtain === cover { self.endLiveSlide() }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The page holds its list and box `inset` up (0: in their own place), at once, and answers once
+    /// it has drawn itself so (three frames later), with whether it could.
+    private func settlePage(inset: CGFloat, done: @escaping (Bool) -> Void) {
+        let script = """
+        const took = window.__unhookedLiveKeyboard ? window.__unhookedLiveKeyboard(\(Int(inset.rounded())), 0) : false;
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+        return took || '';
+        """
+        webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+            // "moved" or "clipped": how the page holds the list (see __unhookedLiveKeyboard). Empty: it could not.
+            var way = ""
+            if case .success(let value) = result { way = value as? String ?? "" }
+            #if DEBUG
+            DebugLog.write("keyboard live inset=\(Int(inset)) \(way.isEmpty ? "not taken" : way), slid by the app")
+            #endif
+            done(!way.isEmpty)
+        }
+    }
+
+    private func endLiveSlide() {
+        liveSliding = false
+        webView.layer.removeAllAnimations()
+        webView.transform = .identity
+        floor.removeFromSuperview()
+        curtain?.removeFromSuperview()
+        curtain = nil
+    }
+
     /// In one step: the page takes its final height now, not animated, and is held where it stands
     /// while the keyboard moves, exactly as under the picture of a glide. (Changed inside the
     /// keyboard's own animation and left to itself, the whole page is slid down and rides back up.)
@@ -365,6 +521,7 @@ final class WebContainerView: UIView {
 
     /// The app's own swipe back slides the page sideways, with everything that belongs to it.
     func slide(to x: CGFloat) {
+        if liveSliding { endLiveSlide() }
         let transform = CGAffineTransform(translationX: x, y: 0)
         webView.transform = transform
         filler.transform = transform
@@ -373,6 +530,11 @@ final class WebContainerView: UIView {
 
     /// Takes the picture off the page at once (the keyboard changes its mind).
     func dropCurtain() {
+        if liveSliding {
+            // Cut off half way: the page is put back in its own place.
+            endLiveSlide()
+            return
+        }
         guard let curtain else { return }
         curtain.subviews.forEach { $0.layer.removeAllAnimations() }
         curtain.layer.removeAllAnimations()
@@ -625,11 +787,23 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
     }
 
     private func currentPicture() -> Picture? {
-        guard let webView = container?.webView, webView.window != nil,
-              let view = webView.snapshotView(afterScreenUpdates: false) else { return nil }
+        guard let container, let window = container.webView.window else { return nil }
+        let webView = container.webView
+        let withBar = model?.barVisible ?? false
+        // The Liquid Glass bar floats over the page, outside the web view. There the screen itself is
+        // pictured, bar included, so on a swipe back out of a chat the bar comes in with the page it
+        // belongs to, already there, as in Instagram's app (instead of fading in once the page is back).
+        let view: UIView?
+        if withBar, model?.glassBar == true {
+            view = window.resizableSnapshotView(from: container.convert(container.bounds, to: window),
+                                                afterScreenUpdates: false, withCapInsets: .zero)
+        } else {
+            view = webView.snapshotView(afterScreenUpdates: false)
+        }
+        guard let view else { return nil }
         // The button the page itself last named. Not the one filled in: after a tap on the bar that is
         // already the button of the page being gone to.
-        return Picture(view: view, withBar: model?.barVisible ?? false, tab: model?.bar.pageTab)
+        return Picture(view: view, withBar: withBar, tab: model?.bar.pageTab)
     }
 
     // MARK: The gesture

@@ -83,10 +83,6 @@ struct ChoiceOption: Codable, Identifiable {
 
 /// The rules after the user's settings are applied. This is what the page script receives.
 struct ActiveRules: Codable {
-    #if DEBUG
-    var waitForInbox = true
-    var liveKeyboard = false
-    #endif
     var home: String
     var hide: [String]
     var pages: [PageRule]
@@ -103,11 +99,17 @@ struct ActiveRules: Codable {
     var greyscale: Bool
     /// Testing aid: the page script reports what the feed is doing (Settings, Lab, "Scroll readout").
     var debug: Bool
+    /// Debug builds: the page measures how the live keyboard slide runs (see "liveTiming").
+    var timing = false
     /// The app draws the bottom bar itself and Instagram's is hidden.
     var ownBar: Bool
     /// A call button is added to the top of a chat.
     var callButton: Bool
-    var scrollWhileClosingKeyboard: Bool
+    /// In a chat the messages and the message box ride with the keyboard (see `keyboardMoves`).
+    var liveKeyboard: Bool
+    /// The Liquid Glass bottom bar floats over the page (Lab, iOS 26 and later): the page keeps room
+    /// at its end so nothing stays hidden under it.
+    var glassBar = false
     /// Messages only: the app opens on the messages list, and the feed and search are closed.
     var messagesOnly: Bool
     /// Your own profile's address and picture as last seen, so the bottom bar has them on pages
@@ -163,7 +165,7 @@ final class RuleStore {
 
     /// The app runs the swipe-back gesture itself instead of the system. On unless switched off.
     var smoothSwipe: Bool {
-        get { defaults.object(forKey: "extra.smoothSwipe") == nil ? true : defaults.bool(forKey: "extra.smoothSwipe") }
+        get { Self.onUnlessOff("extra.smoothSwipe", defaults) }
         set { defaults.set(newValue, forKey: "extra.smoothSwipe") }
     }
 
@@ -174,22 +176,30 @@ final class RuleStore {
         set { defaults.set(newValue, forKey: "extra.systemSwipe") }
     }
 
-    #if DEBUG
-    var liveKeyboard: Bool {
-        get { defaults.bool(forKey: "extra.liveKeyboard") }
-        set { defaults.set(newValue, forKey: "extra.liveKeyboard") }
+    /// Liquid Glass exists from iOS 26 on.
+    static var glassAvailable: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
     }
-    #endif
 
-    var scrollWhileClosingKeyboard: Bool {
-        get { defaults.object(forKey: "extra.scrollWhileClosingKeyboard") == nil || defaults.bool(forKey: "extra.scrollWhileClosingKeyboard") }
-        set { defaults.set(newValue, forKey: "extra.scrollWhileClosingKeyboard") }
+    /// Lab: the bottom bar as a floating Liquid Glass capsule, as in Instagram's newest app. Only on
+    /// iOS 26 and later, and only with Unhooked's own bar. Off unless switched on.
+    var glassBar: Bool {
+        get { defaults.bool(forKey: "extra.glassBar") }
+        set { defaults.set(newValue, forKey: "extra.glassBar") }
+    }
+
+    /// Live messages: in a chat the messages themselves move with the keyboard. Off: a picture of
+    /// the chat slides instead. On unless switched off.
+    var liveKeyboard: Bool {
+        get { Self.onUnlessOff("extra.liveKeyboard", defaults) }
+        set { defaults.set(newValue, forKey: "extra.liveKeyboard") }
     }
 
     /// The app draws the bottom bar itself, so it answers a tap at once and is there in the messages list too.
     /// On unless switched off.
     var ownBar: Bool {
-        get { defaults.object(forKey: "extra.ownBar") == nil ? true : defaults.bool(forKey: "extra.ownBar") }
+        get { Self.onUnlessOff("extra.ownBar", defaults) }
         set { defaults.set(newValue, forKey: "extra.ownBar") }
     }
 
@@ -255,7 +265,7 @@ final class RuleStore {
 
     /// The small taps in the hand (a like, a sent message, the bottom bar). On unless switched off.
     var haptics: Bool {
-        get { defaults.object(forKey: "extra.haptics") == nil ? true : defaults.bool(forKey: "extra.haptics") }
+        get { Self.onUnlessOff("extra.haptics", defaults) }
         set { defaults.set(newValue, forKey: "extra.haptics") }
     }
 
@@ -329,12 +339,12 @@ final class RuleStore {
         return choice.default
     }
 
+    /// A switch that is on until someone switches it off.
+    private static func onUnlessOff(_ key: String, _ defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) == nil || defaults.bool(forKey: key)
+    }
+
     private static func resolve(_ file: RuleFile, defaults: UserDefaults) -> ActiveRules {
-        #if DEBUG
-        let useSavedProfile = defaults.string(forKey: "testPage") == nil
-        #else
-        let useSavedProfile = true
-        #endif
         var rules = ActiveRules(home: file.home,
                                 hide: [],
                                 pages: [],
@@ -349,14 +359,13 @@ final class RuleStore {
                                 settingsButton: file.settingsButton,
                                 greyscale: defaults.bool(forKey: "extra.greyscale"),
                                 debug: defaults.bool(forKey: "extra.scrollReadout"),
-                                ownBar: defaults.object(forKey: "extra.ownBar") == nil ? true : defaults.bool(forKey: "extra.ownBar"),
+                                ownBar: onUnlessOff("extra.ownBar", defaults),
                                 callButton: defaults.bool(forKey: "extra.callsBeta"),
-                                scrollWhileClosingKeyboard: defaults.object(forKey: "extra.scrollWhileClosingKeyboard") == nil
-                                    || defaults.bool(forKey: "extra.scrollWhileClosingKeyboard"),
+                                liveKeyboard: onUnlessOff("extra.liveKeyboard", defaults),
                                 messagesOnly: defaults.bool(forKey: "extra.messagesOnly")
                                     || defaults.string(forKey: "limit.messagesOnlyDay") == UsageTracker.today,
-                                profilePath: useSavedProfile ? (defaults.string(forKey: "bar.profilePath") ?? "") : "",
-                                avatar: useSavedProfile ? (defaults.string(forKey: "bar.avatar") ?? "") : "")
+                                profilePath: defaults.string(forKey: "bar.profilePath") ?? "",
+                                avatar: defaults.string(forKey: "bar.avatar") ?? "")
         for block in file.blocks where isOn(block, defaults: defaults) {
             rules.hide += block.hide ?? []
             rules.pages += block.pages ?? []
@@ -371,13 +380,16 @@ final class RuleStore {
         if let dmReels = file.choices.first(where: { $0.id == "dmReels" }) {
             rules.dmReels = value(of: dmReels, defaults: defaults)
         }
+        rules.glassBar = glassAvailable && rules.ownBar && defaults.bool(forKey: "extra.glassBar")
         if rules.messagesOnly {
             // The messages list is home, and the feed and search send you back there.
             rules.home = "/direct/inbox/"
             rules.blockPaths += ["^/$", "^/explore(/|$)"]
         }
         #if DEBUG
-        rules.liveKeyboard = defaults.bool(forKey: "extra.liveKeyboard")
+        rules.timing = true
+        // Local test pages never show the saved account's address or picture.
+        if defaults.string(forKey: "testPage") != nil { rules.profilePath = ""; rules.avatar = "" }
         // Testing aid: "-debugDropAll YES" cuts every post, to see what Instagram does with an empty feed.
         if defaults.bool(forKey: "debugDropAll") { rules.dropFeedItems.append("all") }
         #endif

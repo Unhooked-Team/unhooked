@@ -31,6 +31,8 @@ enum GuardScript {
       var home = rules.home || '/';
       // With Unhooked's own bottom bar, Instagram's bar is hidden and needs no gear.
       var ownBar = !!rules.ownBar;
+      // The Liquid Glass bar's height plus its gap to the screen's edge (see GlassBottomBar in the app).
+      var glassRoom = window.screen && screen.height >= 812 ? 86 : 74;
       var gear = ownBar ? null : (rules.settingsButton || null);
       var GEAR = 'a[data-unhooked-gear][data-unhooked-gear]';
       var bannerTexts = rules.hideFixedWithText || [];
@@ -256,7 +258,11 @@ enum GuardScript {
           // so the "Add a comment" box sits at the bottom of the page and not 50 points above it.
           var column = "html[data-unhooked-comments] main[role='main'] > div:only-child";
           lines.push(column + ', ' + column + ' > div:only-child, ' + column + ' > div:only-child > div:only-child' +
-            ' { height: calc(100vh - 45px) !important; }');
+            ' { height: calc(100vh - 45px - var(--unhooked-bar-room, 0px)) !important; }');
+          // Lab, Liquid Glass bar: it floats over the page, so the page keeps that much room at its end.
+          if (rules.glassBar) {
+            lines.push('body::after { content: ""; display: block; height: var(--unhooked-bar-room, 0px); }');
+          }
         }
         // App feel: no grey flash on taps, no "Open in new tab / Copy link" popup on a long press.
         lines.push('* { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }');
@@ -270,8 +276,54 @@ enum GuardScript {
         if (rules.greyscale) {
           lines.push('html { filter: grayscale(1) !important; }');
         }
+        // Chats closer to Instagram's app (measured against it on W's phone, 9 Dec 2026). The message
+        // bubbles: 16 px text instead of 15 and a little more room inside, so a one-line bubble is
+        // 41 points tall like the app's, not 36.
+        var bubble = '[role="button"] > [role="none"] > div > [role="presentation"]';
+        lines.push(bubble + ' { padding: 9.5px 12px !important; }');
+        lines.push(bubble + ' [dir="auto"] { font-size: 16px !important; line-height: 21px !important; }');
+        // The website keeps 96 points free beside every bubble for buttons that only show when a mouse
+        // is over it, so lines wrap early. Here that room gives way, and a bubble may use 85% of the row.
+        lines.push('[role="group"] div:has(> [role="article"]) > div:not([role="article"]) { flex-shrink: 10 !important; min-width: 0 !important; }');
+        lines.push('[role="group"] [role="article"] { max-width: 90% !important; flex-shrink: 0 !important; }');
+        // The message box: a filled pill with no outline, as in the app (see markComposer).
+        // Light or dark comes from the class Instagram itself puts on the page, so a switch shows at once.
+        lines.push('[data-unhooked-pill] { background-color: rgb(239, 239, 239) !important; }');
+        lines.push('html.__fb-dark-mode [data-unhooked-pill] { background-color: rgb(38, 38, 38) !important; }');
+        lines.push('[data-unhooked-pill-edge] { border-color: transparent !important; position: relative !important; }');
+        // The round camera button at the left of the box (see markComposer).
+        lines.push('[data-unhooked-pill][data-unhooked-cam-room] { padding-left: 46px !important; }');
+        lines.push('[data-unhooked-cam] { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px;' +
+          ' border-radius: 50%; border: 0; padding: 0; margin: 0; background: rgb(74, 93, 249); color: #fff; display: flex;' +
+          ' align-items: center; justify-content: center; z-index: 2; }');
+        lines.push('[data-unhooked-cam] svg { width: 20px; height: 20px; display: block; }');
+        // The chat's header as in the app: back and info in round glass buttons, a chevron after the
+        // name, the pin of the pinned bar in a circle (see markHeader).
+        lines.push('[data-unhooked-round] { width: 44px !important; height: 44px !important; min-width: 44px !important; padding: 0 !important;' +
+          ' border-radius: 50% !important; display: flex !important; align-items: center !important; justify-content: center !important;' +
+          ' box-sizing: border-box !important; background: rgba(255, 255, 255, 0.8) !important; border: 0.5px solid rgba(0, 0, 0, 0.1) !important;' +
+          ' box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08) !important; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }');
+        lines.push('html.__fb-dark-mode [data-unhooked-round] { background: rgba(255, 255, 255, 0.1) !important; border-color: rgba(255, 255, 255, 0.16) !important; box-shadow: none !important; }');
+        lines.push('[data-unhooked-round="back"] svg { display: none !important; }');
+        lines.push('[data-unhooked-round="call"] { margin-right: 12px !important; cursor: pointer; flex-shrink: 0 !important; }');
+        lines.push('[data-unhooked-round="call"] svg { width: 24px; height: 24px; display: block; }');
+        lines.push('[data-unhooked-round="back"]::before { content: ""; width: 12px; height: 12px; margin-left: 5px; border-left: 2.5px solid currentColor;' +
+          ' border-bottom: 2.5px solid currentColor; border-radius: 1px; transform: rotate(45deg); }');
+        lines.push('[data-unhooked-name]::after { content: "\u203A"; margin-left: 6px; font-weight: 400; opacity: 0.55; }');
+        lines.push('[data-unhooked-pin] { width: 32px !important; height: 32px !important; min-width: 32px !important; border-radius: 50% !important;' +
+          ' display: flex !important; align-items: center !important; justify-content: center !important; background: rgba(0, 0, 0, 0.07) !important; }');
+        lines.push('html.__fb-dark-mode [data-unhooked-pin] { background: rgba(0, 0, 0, 0.55) !important; }');
+        // And it sits clear of the iPhone's home bar while the keyboard is down, 42 points from the
+        // bottom like the app's. (With the keyboard up the app switches this off, see liveSlide.)
+        // Not from env(safe-area-inset-bottom): the page stops being told about the home bar the moment
+        // the app slides it up, and the box dropped half way. Every iPhone with a home bar is at least
+        // 812 points tall; the ones with a Home button are shorter and get nothing extra.
+        if (window.screen && screen.height >= 812) {
+          lines.push('[data-unhooked-composer]:not([data-unhooked-composer-typing]) { padding-bottom: 42px !important; }');
+        }
         if (rules.liveKeyboard) {
           lines.push('[data-unhooked-live]::after { content:""; flex:0 0 var(--unhooked-room); }');
+          lines.push('[data-unhooked-live-clip] { overflow-y: clip !important; }');
         }
         var css = lines.join('\n');
         var parent = document.head || document.documentElement;
@@ -416,44 +468,38 @@ enum GuardScript {
       function placeCall() {
         if (!callOn || !document.body) { return; }
         if (!/^\/direct\/t\/\d+/.test(location.pathname)) {
-          if (callEl) { callEl.style.display = 'none'; }
+          if (callEl && callEl.isConnected) { callEl.remove(); }
           return;
         }
-        if (!callEl || !callEl.isConnected) {
+        if (!callEl) {
           callEl = document.createElement('div');
           callEl.id = 'unhooked-call';
           callEl.setAttribute('aria-label', 'Call');
           callEl.setAttribute('role', 'button');
+          callEl.setAttribute('data-unhooked-round', 'call');
           callEl.innerHTML = PHONE_ICON;
-          callEl.style.cssText = 'position:fixed;z-index:50;width:44px;height:44px;display:none;align-items:center;justify-content:center;cursor:pointer;';
           callEl.addEventListener('click', function (event) {
             event.preventDefault();
             event.stopPropagation();
             var box = callEl.getBoundingClientRect();
             tellApp({ type: 'callTap', x: box.left, y: box.top, w: box.width, h: box.height, peer: chatPeer() });
           });
+        }
+        // Inside Instagram's own header, just before the (i), so it comes and goes, slides and is
+        // covered together with the header, and looks like the (i) next to it (data-unhooked-round).
+        // It used to float on top and be moved into place a little later, so it lagged behind.
+        var info = visibleIcon('Conversation information');
+        var holder = info ? (info.closest("[role='button'], a, button") || info) : null;
+        if (holder && holder.parentElement) {
+          if (callEl.parentElement !== holder.parentElement || callEl.nextElementSibling !== holder) {
+            holder.parentElement.insertBefore(callEl, holder);
+          }
+          callEl.style.cssText = '';
+        } else if (!callEl.isConnected) {
+          // The (i) was not found: a fixed place where it usually is.
+          callEl.style.cssText = 'position:fixed;z-index:50;right:56px;top:6px;';
           document.body.appendChild(callEl);
         }
-        var info = document.querySelector("svg[aria-label='Conversation information']");
-        var holder = info ? (info.closest("[role='button'], a, button") || info) : null;
-        var rect = holder ? holder.getBoundingClientRect() : null;
-        var covered = false;
-        if (rect && rect.width) {
-          // Left of the (i), on the same line. Hidden while something lies over the top bar (a photo, a sheet).
-          callEl.style.left = Math.round(rect.left - 44 - 4) + 'px';
-          callEl.style.top = Math.round(rect.top + rect.height / 2 - 22) + 'px';
-          callEl.style.right = 'auto';
-          callEl.style.color = getComputedStyle(info).color;
-          var onTop = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-          covered = !(onTop && (holder.contains(onTop) || onTop === holder));
-        } else {
-          // The (i) was not found: a fixed place where it usually is.
-          callEl.style.left = 'auto';
-          callEl.style.right = '56px';
-          callEl.style.top = '6px';
-          callEl.style.color = getComputedStyle(document.body).color;
-        }
-        callEl.style.display = covered ? 'none' : 'flex';
       }
 
       // Rows of suggested accounts ("Suggested for you" on a profile), found by their heading.
@@ -663,6 +709,130 @@ enum GuardScript {
         return !!document.querySelector("svg[aria-label='Conversation information']");
       }
       function isChat(path) { return /^\/direct\/t\//.test(path); }
+
+      // The message box in a chat: its filled inside, its outline, and the full-width row around it
+      // (the one that gets the room below it). Found from the box being typed in, by shape only.
+      var composer = null, composerEdge = null, composerFill = null, camera = null;
+      function markComposer() {
+        if (!isChat(location.pathname)) return;
+        if (composer && composer.isConnected && composer.getBoundingClientRect().height > 0) { placeCamera(); return; }
+        var editor = document.querySelector('[contenteditable="true"][role="textbox"]');
+        if (!editor) return;
+        var fill = null, edge = null, row = null;
+        for (var el = editor.parentElement; el && el !== document.body; el = el.parentElement) {
+          var cs = getComputedStyle(el);
+          if (!fill) {
+            if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(cs.borderTopLeftRadius) >= 18) fill = el;
+            continue;
+          }
+          if (!edge) {
+            if (parseFloat(cs.borderTopWidth) >= 1 && parseFloat(cs.borderTopLeftRadius) >= 18) edge = el;
+            continue;
+          }
+          if (el.getBoundingClientRect().width >= window.innerWidth - 1) { row = el; break; }
+        }
+        if (!row) return;
+        fill.setAttribute('data-unhooked-pill', '');
+        edge.setAttribute('data-unhooked-pill-edge', '');
+        // After a message is sent Instagram empties the box by script, and the keyboard is never told,
+        // so the next message did not start with a capital letter (W's phone, 9 Dec 2026). The app
+        // tells the keyboard instead (see "boxEmptied").
+        if (!editor.__unhookedEmptyWatch && typeof MutationObserver === 'function') {
+          var hadText = !!(editor.textContent || '').trim();
+          editor.__unhookedEmptyWatch = new MutationObserver(function () {
+            var has = !!(editor.textContent || '').trim();
+            if (hadText && !has && document.activeElement === editor) tellApp({ type: 'boxEmptied' });
+            hadText = has;
+          });
+          editor.__unhookedEmptyWatch.observe(editor, { childList: true, subtree: true, characterData: true });
+        }
+        composerEdge = edge;
+        composerFill = fill;
+        row.__unhookedBase = parseFloat(getComputedStyle(row).paddingBottom) || 0;
+        row.setAttribute('data-unhooked-composer', '');
+        composer = row;
+        placeCamera();
+      }
+      // The app's round camera button. It works Instagram's own photo button underneath: its hidden
+      // picture input, told to open the camera rather than the library (the capture attribute), or,
+      // without one, the photo button itself. Added at the end of the outline, which Instagram never
+      // reorders, and put back should Instagram redraw the box.
+      function cameraInput() {
+        var inputs = document.querySelectorAll('input[type="file"]');
+        for (var i = 0; i < inputs.length; i++) { if (/image|jp|png/i.test(inputs[i].accept || '')) return inputs[i]; }
+        return inputs[0] || null;
+      }
+      function placeCamera() {
+        if (!composerEdge || !composerEdge.isConnected || !composerFill) return;
+        if (camera && camera.parentElement === composerEdge) return;
+        if (!camera) {
+          camera = document.createElement('div');
+          camera.setAttribute('role', 'button');
+          camera.setAttribute('aria-label', 'Camera');
+          camera.setAttribute('data-unhooked-cam', '');
+          camera.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">' +
+            '<path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>' +
+            '<circle cx="12" cy="13" r="3.6"/></svg>';
+          camera.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            var input = cameraInput();
+            if (input) {
+              input.setAttribute('capture', 'environment');
+              input.click();
+              setTimeout(function () { input.removeAttribute('capture'); }, 1500);
+            } else {
+              var add = document.querySelector('svg[aria-label="Add Photo or Video"]');
+              if (add) (add.closest('[role="button"]') || add).click();
+            }
+          }, true);
+        }
+        composerEdge.appendChild(camera);
+        composerFill.setAttribute('data-unhooked-cam-room', '');
+      }
+
+      // The chat's header: back and information as round buttons, a chevron after the name, and the
+      // pinned bar's pin in a circle. Visible icons only (Instagram keeps a hidden copy of the header).
+      var headerBack = null;
+      function visibleIcon(label) {
+        var icons = document.querySelectorAll('svg[aria-label="' + label + '"]');
+        for (var i = 0; i < icons.length; i++) { if (icons[i].getBoundingClientRect().width > 0) return icons[i]; }
+        return null;
+      }
+      function markHeader() {
+        if (!isChat(location.pathname)) return;
+        // Instagram keeps a hidden copy of the header and may swap the two: marks on the hidden one do not count.
+        if (headerBack && headerBack.isConnected && headerBack.hasAttribute('data-unhooked-round') &&
+            headerBack.getBoundingClientRect().width > 0) return;
+        var back = visibleIcon('Back'), info = visibleIcon('Conversation information');
+        if (!back) return;
+        var backButton = back.closest('[role="button"], a') || back.parentElement;
+        backButton.setAttribute('data-unhooked-round', 'back');
+        headerBack = backButton;
+        if (info) (info.closest('[role="button"], a') || info.parentElement).setAttribute('data-unhooked-round', 'info');
+        // The name: the boldest line of text in the header, between the two buttons.
+        var bar = backButton.parentElement;
+        while (bar && bar !== document.body && !(info && bar.contains(info))) bar = bar.parentElement;
+        if (bar && bar !== document.body) {
+          var leaves = bar.querySelectorAll('span, div'), name = null;
+          for (var j = 0; j < leaves.length && !name; j++) {
+            var leaf = leaves[j];
+            if (leaf.children.length || !(leaf.textContent || '').trim() || leaf.getBoundingClientRect().width === 0) continue;
+            if ((parseInt(getComputedStyle(leaf).fontWeight, 10) || 400) >= 600) name = leaf;
+          }
+          if (name) name.setAttribute('data-unhooked-name', '');
+        }
+        var pin = visibleIcon('Pinned message icon');
+        if (pin && pin.parentElement) pin.parentElement.setAttribute('data-unhooked-pin', '');
+      }
+      // How far the room below the box lifts it right now (0 while typing, or on an iPhone without a home bar).
+      function composerLift() {
+        if (!composer || !composer.isConnected) return 0;
+        return Math.max(0, (parseFloat(getComputedStyle(composer).paddingBottom) || 0) - (composer.__unhookedBase || 0));
+      }
+      function liftComposer(on) {
+        if (composer && composer.isConnected) composer.toggleAttribute('data-unhooked-composer-typing', !on);
+      }
       // Set by wantsBar: the bar should lie over the page, which already runs to the bottom under it.
       var barOver = false;
       function wantsBar(path) {
@@ -700,6 +870,7 @@ enum GuardScript {
         var show = wantsBar(path);
         var tab = path.indexOf('/direct/') === 0 ? 'messages' : path === home ? 'home' : path.indexOf('/explore') === 0 ? 'search' :
           (profilePath && path.indexOf(profilePath) === 0) ? 'profile' : '';
+        if (rules.glassBar) document.documentElement.style.setProperty('--unhooked-bar-room', show ? glassRoom + 'px' : '0px');
         var state = JSON.stringify({ type: 'bar', show: show, over: barOver, tab: tab, profile: profilePath, avatar: avatar, unread: unreadMessages() });
         if (state !== lastBar) {
           lastBar = state;
@@ -737,6 +908,8 @@ enum GuardScript {
       function tick() {
         if (!document.body) { return; }
         markPage();
+        markComposer();
+        markHeader();
         tagBar();
         reportBar();
         tagGear();
@@ -803,6 +976,10 @@ enum GuardScript {
         var barChanged = needsBar && !!barEl;
         var barLinks = "a[href='/direct/inbox/'],a[href='/explore/']";
         var chats = inChats();
+        // Before the chat is first drawn (an observer runs before the screen is), so the box never jumps.
+        if (!(composer && composer.isConnected) || (camera && !camera.isConnected)) markComposer();
+        if (!(headerBack && headerBack.isConnected)) markHeader();
+        if (callOn && !(callEl && callEl.isConnected) && isChat(location.pathname)) placeCall();
         for (var r = 0; r < records.length; r++) {
           var added = records[r].addedNodes;
           for (var n = 0; n < added.length; n++) {
@@ -1144,9 +1321,7 @@ enum GuardScript {
       // ---------------------------------------------------------------- keyboard: swipe down to put it away
       // Let WebKit scroll the messages for the whole drag. A downward gesture closes the keyboard
       // if it starts on the composer or reaches it from above. Keep the list where the drag left it.
-      var scrollWhileClosingKeyboard = rules.scrollWhileClosingKeyboard !== false;
       var boxDrag = null;
-      var legacyClose = null;
       // The whole strip the box sits in: the box and the buttons beside it. null when nothing is being typed.
       function typingStrip() {
         var el = document.activeElement;
@@ -1169,11 +1344,6 @@ enum GuardScript {
         var top = strip.getBoundingClientRect().top;
         if (onStrip || touch.clientY < top) {
           boxDrag = { x: touch.clientX, y: touch.clientY, onStrip: onStrip, top: top, editor: document.activeElement };
-          if (!scrollWhileClosingKeyboard && !onStrip) {
-            boxDrag.near = touch.clientY >= top - 64;
-            boxDrag.list = sigList;
-            if (sigList && sigList.isConnected) { boxDrag.distance = distanceFromEnd(sigList, upsideDown(sigList)); }
-          }
         }
       }, { passive: true, capture: true });
       document.addEventListener('touchmove', function (event) {
@@ -1182,29 +1352,15 @@ enum GuardScript {
         var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
         if (!touch || document.activeElement !== d.editor) { boxDrag = null; return; }
         var dy = touch.clientY - d.y, dx = Math.abs(touch.clientX - d.x);
-        if (d.near && !d.decided) {
-          d.decided = true;
-          if (!(dy > 0 && dy >= dx)) { boxDrag = null; return; }
-          d.held = !!event.cancelable;
-        }
-        if (d.held && event.cancelable) { event.preventDefault(); }
-        d.lastY = touch.clientY;
         if (dy <= 28 || dy <= dx * 1.5) { return; }
         // From above, the finger has to come down to the strip (a little before it is enough).
         if (!d.onStrip && touch.clientY < d.top - 14) { return; }
         boxDrag = null;
-        if (!scrollWhileClosingKeyboard && d.distance !== undefined) { legacyClose = d; }
         // The native animation may reuse a snapshot. Send the actual position before it starts.
         sigCheck();
         if (d.editor.blur) d.editor.blur();
-      }, { passive: scrollWhileClosingKeyboard, capture: true });
-      function stopBoxDrag() {
-        var d = boxDrag;
-        boxDrag = null;
-        if (!d || !d.held || !d.list || !d.list.isConnected || !d.list.scrollBy) return;
-        var moved = d.lastY - d.y;
-        if (moved > 6) { d.list.scrollBy({ top: -moved, behavior: 'smooth' }); }
-      }
+      }, { passive: true, capture: true });
+      function stopBoxDrag() { boxDrag = null; }
       document.addEventListener('touchend', stopBoxDrag, { passive: true, capture: true });
       document.addEventListener('touchcancel', stopBoxDrag, { passive: true, capture: true });
 
@@ -1228,14 +1384,30 @@ enum GuardScript {
         }
         return strip;
       }
+      // The list slides up over whatever lies above it, so its top has to be cut off. Cutting it
+      // inside the animation (clip-path) keeps the whole animation on the page's own thread, which is
+      // at its busiest right after a tap on the box. Where a box around the list begins exactly where
+      // the list does, that box does the cutting, standing still, and the animation is movement only.
+      function clipHost(list) {
+        var top = list.getBoundingClientRect().top;
+        for (var el = list.parentElement, i = 0; el && el !== document.body && i < 4; el = el.parentElement, i++) {
+          var rect = el.getBoundingClientRect();
+          // A parent without a box of its own (display: contents) is looked through.
+          if (!rect.height) continue;
+          return Math.abs(rect.top - top) <= 1 ? el : null;
+        }
+        return null;
+      }
       function clearLive() {
+        liftComposer(true);
         if (!live) return;
         live.animations.forEach(function (a) { a.cancel(); });
+        if (live.host) live.host.removeAttribute('data-unhooked-live-clip');
         live.list.removeAttribute('data-unhooked-live');
         live.list.style.removeProperty('--unhooked-room');
         live = null;
       }
-      if (rules.liveKeyboard && scrollWhileClosingKeyboard) {
+      if (rules.liveKeyboard) {
         window.__unhookedLiveKeyboard = function (inset, duration) {
           if (!live) return false;
           var state = live, list = state.list, strip = state.strip;
@@ -1245,6 +1417,10 @@ enum GuardScript {
             return false;
           }
           var from = state.inset;
+          // The room below the box is only for a keyboard that is down. The app's slide allows for it.
+          liftComposer(!inset);
+          var host = state.host && state.host.isConnected ? state.host : null;
+          if (host) host.setAttribute('data-unhooked-live-clip', '');
           state.animations.forEach(function (a) { a.cancel(); });
           state.animations = [];
           state.inset = inset;
@@ -1259,12 +1435,24 @@ enum GuardScript {
             return f;
           }
           try {
-            state.animations.push(list.animate([frame(from,true),frame(inset,true)], options));
+            state.animations.push(list.animate([frame(from,!host),frame(inset,!host)], options));
             state.animations.push(strip.animate([frame(from,false),frame(inset,false)], options));
             if (!inset) state.animations[0].onfinish = function () {
               if (live === state && !state.inset) clearLive();
             };
-            return true;
+            if (rules.timing && duration) {
+              // How often the page itself draws while the slide runs (60 or 120 a second), the longest
+              // gap between two drawings, and how long the slide took to be handed over to be drawn.
+              var t0 = performance.now(), frames = 0, worst = 0, last = t0, ready = -1;
+              state.animations[0].ready.then(function () { ready = performance.now() - t0; });
+              requestAnimationFrame(function tick(now) {
+                frames++; worst = Math.max(worst, now - last); last = now;
+                if (now - t0 < duration) { requestAnimationFrame(tick); return; }
+                tellApp({ type: 'liveTiming', up: !!inset, frames: frames, ms: Math.round(now - t0),
+                          worst: Math.round(worst), ready: Math.round(ready) });
+              });
+            }
+            return host ? 'moved' : 'clipped';
           } catch (e) { clearLive(); return false; }
         };
         window.addEventListener('pagehide', clearLive);
@@ -1361,12 +1549,12 @@ enum GuardScript {
         endList = null;
         keyboardScrollAnchor = null;
         settlingKeyboardScroll = null;
-        legacyClose = null;
         if (!isTyping(event.target)) { return; }
         var strip = typingStrip();
         if (!strip) { return; }
         var box = strip.getBoundingClientRect();
-        var info = { type: 'typing', stripBottom: box.bottom, height: window.innerHeight, listTop: -1, atEnd: false, sig: '', upside: false };
+        markComposer();
+        var info = { type: 'typing', stripBottom: box.bottom, height: window.innerHeight, listTop: -1, atEnd: false, sig: '', upside: false, lift: composerLift() };
         var list = box.top > 60 ? listAbove(strip) : null;
         if (list) {
           info.upside = upsideDown(list);
@@ -1375,7 +1563,7 @@ enum GuardScript {
           info.atEnd = left < 4;
           if (info.upside) { keepKeyboardScroll(list, true, -1, left); }
           else if (info.atEnd) { endList = list; }
-          if (rules.liveKeyboard && scrollWhileClosingKeyboard && info.upside) {
+          if (rules.liveKeyboard && info.upside) {
             strip = composerRow(strip, list);
             box = strip.getBoundingClientRect();
             info.stripBottom = box.bottom;
@@ -1387,7 +1575,7 @@ enum GuardScript {
               getComputedStyle(list).translate === 'none' && getComputedStyle(list).clipPath === 'none' && getComputedStyle(list, '::after').content === 'none' &&
               !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             if (live && (live.list !== list || live.strip !== strip)) clearLive();
-            if (!live) live = {list: list, strip: strip, path: location.pathname, animations: [], inset: 0};
+            if (!live) live = {list: list, strip: strip, path: location.pathname, animations: [], inset: 0, host: clipHost(list)};
             info.live = true;
           }
           if (info.live) {
@@ -1400,14 +1588,9 @@ enum GuardScript {
         tellApp(info);
       }, true);
       document.addEventListener('focusout', function (event) {
-        if (isTyping(event.target) && sigList && sigList.isConnected) {
-          var reversed = upsideDown(sigList);
-          var start = legacyClose && legacyClose.list === sigList ? legacyClose.distance : undefined;
-          if (reversed || start !== undefined) {
-            keepKeyboardScroll(sigList, reversed, 1, start === undefined ? distanceFromEnd(sigList, reversed) : start);
-          }
+        if (isTyping(event.target) && sigList && sigList.isConnected && upsideDown(sigList)) {
+          keepKeyboardScroll(sigList, true, 1, distanceFromEnd(sigList, true));
         }
-        legacyClose = null;
         endList = null;
         watchList(null, null);
       }, true);
@@ -1725,7 +1908,7 @@ enum GuardScript {
         var started = Date.now();
         // Removing the chat can leave an empty inbox for several frames.
         // Only sample visible geometry. Never read a row's text.
-        if (rules.waitForInbox && goingBack && location.pathname === '/direct/inbox/') {
+        if (goingBack && location.pathname === '/direct/inbox/') {
           var previous = null, bounds = '';
           function inboxFrame() {
             if (round !== settleRound || location.pathname !== '/direct/inbox/') return;

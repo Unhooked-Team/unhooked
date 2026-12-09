@@ -118,36 +118,39 @@
       participant.setAttribute('aria-label', 'Other participant, microphone off');
       participant.textContent = 'Other participant';
       stage.prepend(participant);
-      camera.addEventListener('click', function () {
-        participant.setAttribute('aria-label', 'Other participant, microphone on');
-      });
       // A peer can end a call without closing the browser window.
       doc.getElementById('mic').addEventListener('click', function () {
         w.setTimeout(function () { stage.textContent = 'Call ended'; }, 5500);
       });
-      var gear = doc.createElement('div');
-      gear.setAttribute('role', 'button');
-      gear.innerHTML = '<svg aria-label="Settings" width="24" height="24"></svg>';
-      var settings = doc.createElement('div');
-      settings.setAttribute('role', 'dialog');
-      settings.hidden = true;
-      settings.innerHTML = '<h2>Call settings</h2><label>Camera <select><option>Front camera</option><option>Back camera</option></select></label> ' +
-        '<button aria-label="Close settings">Close</button>';
-      // A settings change acts on the existing local track. Expose which side actually changed.
-      // Install in the popup's JS realm. The opener gets a different wrapper for the same track.
+      // Instagram's page has no switch button, so the app swaps the camera track on the connection.
+      // Stand-ins for both ends of that: a connection that sends the local track, and a second camera.
+      // Installed in the popup's own JS realm, where the call script looks.
       var mock = doc.createElement('script');
       mock.textContent = `
-        const localTrack = document.querySelector('[aria-label^="Your video"] video').srcObject.getVideoTracks()[0];
-        let facing = 'user';
-        Object.defineProperty(localTrack, 'getSettings', {value: () => ({facingMode:facing})});
-        document.addEventListener('change', event => {
-          if (event.target.matches('select')) facing = event.target.selectedIndex ? 'environment' : 'user';
-        });
+        (function () {
+          var track = document.querySelector('[aria-label^="Your video"] video').srcObject.getVideoTracks()[0];
+          var sender = { track: track, replaceTrack: async function (next) { this.track = next; } };
+          (window.__unhookedPCs = window.__unhookedPCs || []).push(
+            { signalingState: 'stable', getSenders: function () { return [sender]; } });
+          navigator.mediaDevices.getUserMedia = async function (want) {
+            var side = want.video.facingMode.exact;
+            var canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 240;
+            var paint = canvas.getContext('2d');
+            setInterval(function () {
+              paint.fillStyle = side === 'environment' ? '#2d6a4f' : '#432e59';
+              paint.fillRect(0, 0, 240, 240);
+              paint.fillStyle = '#fff'; paint.font = '28px sans-serif';
+              paint.fillText(side === 'environment' ? 'REAR' : 'FRONT', 70, 130);
+            }, 80);
+            var stream = canvas.captureStream(12);
+            var camera = stream.getVideoTracks()[0];
+            Object.defineProperty(camera, 'getSettings', { value: function () { return { facingMode: side }; } });
+            return stream;
+          };
+        })();
       `;
       doc.head.appendChild(mock);
-      gear.onclick = function () { settings.hidden = false; };
-      settings.querySelector('button').onclick = function () { settings.hidden = true; };
-      stage.prepend(gear, settings);
     } else {
       var flip = doc.createElement('button');
       flip.setAttribute('aria-label', 'Use rear camera');

@@ -69,7 +69,6 @@ struct CallPage: Equatable {
     var hasMic = false
     /// true: microphone live. false: muted. nil: could not tell.
     var mic: Bool?
-    var remoteMuted = false
     /// There is a camera button, and whether the camera is on (nil: could not tell).
     var hasVideo = false
     var video: Bool?
@@ -326,7 +325,6 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             page.canEnd = body["canEnd"] as? Bool ?? false
             page.hasMic = body["hasMic"] as? Bool ?? false
             page.mic = body["mic"] as? Bool
-            page.remoteMuted = body["remoteMuted"] as? Bool ?? false
             page.hasVideo = body["hasVideo"] as? Bool ?? false
             page.video = body["video"] as? Bool
             page.hasSpeaker = body["hasSpeaker"] as? Bool ?? false
@@ -429,9 +427,12 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
         case "dialing":
             note((body["join"] as? Bool ?? false) ? "Pressed Instagram's Join button." : "Pressed Instagram's call button.")
         case "noButton":
-            let labels = (body["labels"] as? [String] ?? []).joined(separator: ", ")
             fail("Instagram showed no call button for this chat.")
+            #if DEBUG
+            // The chat's address and the page's button names stay out of what Settings shows in a release build.
+            let labels = (body["labels"] as? [String] ?? []).joined(separator: ", ")
             note("No call button found. Page \(body["path"] as? String ?? "?"). Buttons seen: \(labels.isEmpty ? "none" : labels)")
+            #endif
         default:
             break
         }
@@ -615,31 +616,6 @@ extension CallDesk {
         var r = e.reason; note('rejected: ' + (r && (r.name + ' ' + r.message) || r));
       });
     """
-    private static let audioProbe = """
-      var lastDump = '';
-      // Debug only. Missing counters and a quiet microphone are different cases.
-      // Poll serially so a slow WebKit reply never piles up more requests.
-      var lastAudio = '';
-      async function sampleAudio() {
-        if (!found.end) return;
-        var rows = 0, counters = 0, packets = 0, errors = 0;
-        for (var pc of liveConnections()) {
-          try {
-            var report = await pc.getStats();
-            report.forEach(function (st) {
-              if (st.type !== 'inbound-rtp' || (st.kind !== 'audio' && st.mediaType !== 'audio')) return;
-              rows++;
-              if (Number.isFinite(st.packetsReceived)) { counters++; packets += st.packetsReceived; }
-            });
-          } catch (e) { errors++; }
-        }
-        var summary = JSON.stringify({audioRows: rows, counters: counters, packets: counters ? packets : null, errors: errors});
-        if (summary !== lastAudio) { lastAudio = summary; send({ type: 'callDump', json: summary }); }
-      }
-      setTimeout(function poll() {
-        sampleAudio().finally(function () { setTimeout(poll, 1000); });
-      }, 1000);
-    """
     private static let pageProbe = """
         var page = { path: location.pathname, title: document.title.slice(0, 60), width: window.innerWidth, height: window.innerHeight,
           buttons: list.slice(0, 50).map(function (b) { return { label: b.label.slice(0, 60), text: b.text, pressed: b.pressed, tag: b.el.tagName,
@@ -659,7 +635,6 @@ extension CallDesk {
     """
     #else
     private static let errorProbe = ""
-    private static let audioProbe = ""
     private static let pageProbe = ""
     private static let flipProbe = ""
     #endif
@@ -735,34 +710,11 @@ extension CallDesk {
         }
         return out;
       }
-      // A participant tile often has role=button too. Never press it as the local mic control.
-      function participantMuted(label) {
-        return !/^(mic(?:rophone)?\\b|your\\b|you\\b|mute\\b|unmute\\b)/i.test(label) &&
-          /(?:, | is | has |'s |’s |: )(?:muted(?: (?:their )?(?:mic|microphone))?|(?:microphone|mic) (?:is )?(?:muted|off))$/i.test(label);
-      }
-      function remoteMuted(texts) {
-        if (texts.some(participantMuted)) return true;
-        var nodes = document.querySelectorAll('[aria-label], [title]');
-        for (var i = 0; i < nodes.length; i++) {
-          var node = nodes[i], label = (node.getAttribute('aria-label') || node.getAttribute('title') || '').trim();
-          if (!/muted|mic(?:rophone)? off/i.test(label) || !node.getClientRects().length ||
-              node.closest('[aria-label^="Your video" i], [aria-hidden=true]')) continue;
-          if (participantMuted(label)) return true;
-          // Bare mute glyphs only count inside the known remote tile, never in the toolbar.
-          if (!/^(microphone off|mic off|microphone muted|muted)$/i.test(label) || !lastRemote) continue;
-          var tile = lastRemote.parentElement;
-          for (var depth = 0; tile && depth < 3 && tile !== document.body; depth++, tile = tile.parentElement) {
-            if (tile.querySelectorAll('video').length !== 1 || (found.mic && tile.contains(found.mic.el))) break;
-            if (tile.contains(node)) return true;
-          }
-        }
-        return false;
-      }
       function kind(b) {
         var s = (b.label || b.text).toLowerCase();
         if (!s) return null;
-        // "Your video, microphone on" is your own picture, not a button for the microphone.
-        if (participantMuted(s) || /, (?:mic|microphone) on$/.test(s) || /^your video/.test(s) || /^to enable/.test(s)) return null;
+        // "Your video, microphone on" or "<name>, microphone off" is somebody's picture, not a button for the microphone.
+        if (/, (?:mic|microphone) (?:on|off|muted)$/.test(s) || /^your video/.test(s) || /^to enable/.test(s)) return null;
         if (/\\b(end call|hang ?up|leave call|leave|end)\\b/.test(s)) return 'end';
         if (/^(start call|join call|join|start|call now)$/.test(s)) return 'start';
         if (/^(switch|flip|swap|reverse) (your )?camera$|^(switch to|use) (the )?(front|rear|back) camera$/.test(s)) return 'flip';
@@ -914,7 +866,7 @@ extension CallDesk {
 
       var found = {};
       var last = '';
-    \(CallDesk.audioProbe)
+      var lastDump = '';
       function read() {
         var list = buttons();
         found = {};
@@ -938,8 +890,6 @@ extension CallDesk {
                         return !v.paused && !v.muted && v.srcObject && v.srcObject.getAudioTracks &&
                           v.srcObject.getAudioTracks().some(function (t) { return !t.muted && t.readyState === 'live'; });
                       }),
-                      // The badge only trusts a label: the incoming sound gave no usable signal (8 Dec).
-                      remoteMuted: !!found.end && remoteMuted(texts),
                       // "Panagis Xydis + 1 other", "2 people": shown from the moment the other side is in.
                       together: !!found.end && texts.some(function (t) { return /^\\d+ people$|\\+ ?\\d+ others?$/i.test(t); }),
                       hasMic: !!found.mic, mic: found.mic ? isOn(found.mic) : null,
@@ -1000,53 +950,7 @@ extension CallDesk {
           try { players[i].setSinkId(outs[outWant]).catch(function () {}); } catch (e) {}
         }
       }
-      // Keep Instagram in charge of the outgoing stream. Never create a preview-only capture.
       var switching = false;
-      function cameraSide(label) {
-        if (/\\b(front|user|facetime)\\b/i.test(label)) return 'user';
-        if (/\\b(back|rear|environment)\\b/i.test(label)) return 'environment';
-        return '';
-      }
-      async function pickCamera(gear) {
-        var dialog, close;
-        var dialogs = '[role="dialog"], dialog[open]';
-        if (Array.from(document.querySelectorAll(dialogs)).some(d => d.getClientRects().length)) return false;
-        gear.click();
-        try {
-          for (var n = 0; n < 12; n++) {
-            await new Promise(resolve => setTimeout(resolve, 80));
-            dialog = Array.from(document.querySelectorAll(dialogs)).find(d => d.getClientRects().length);
-            if (!dialog) continue;
-            close = dialog.querySelector('[aria-label="Close settings" i], [aria-label="Close" i]');
-            for (var select of dialog.querySelectorAll('select:not(:disabled)')) {
-              var current = cameraSide(select.selectedOptions[0]?.text || '');
-              if (!current) continue;
-              var target = Array.from(select.options).find(o => !o.disabled &&
-                cameraSide(o.text) === (current === 'user' ? 'environment' : 'user'));
-              if (!target || !/camera|video/i.test(select.parentElement.textContent + ' ' + select.getAttribute('aria-label'))) continue;
-              select.selectedIndex = target.index;
-              select.dispatchEvent(new Event('input', { bubbles: true }));
-              select.dispatchEvent(new Event('change', { bubbles: true }));
-              // A changed menu alone does not establish that the camera switched.
-              for (var attempt = 0; attempt < 12; attempt++) {
-                await new Promise(resolve => setTimeout(resolve, 150));
-                var preview = document.querySelector('video[data-unhooked-video-tile="self"]');
-                var source = preview?.srcObject?.getVideoTracks?.()[0];
-                if (!source) continue;
-                var side = source.getSettings?.().facingMode || cameraSide(source.label);
-                if (side && side === cameraSide(target.text)) return true;
-              }
-              throw new Error('No camera confirmation');
-            }
-          }
-          return false;
-        } finally {
-          if (dialog && dialog.getClientRects().length) {
-            if (close) (close.closest('button,[role="button"]') || close).click();
-            else gear.click();
-          }
-        }
-      }
       // The site has no switch button. So: open the other camera, hand it to every connection that
       // sends the current one (replaceTrack, no new call setup), and put it in the preview. The page
       // keeps its old track object; that one is made to pass "enabled" and "stop" on to the new one,
@@ -1110,21 +1014,11 @@ extension CallDesk {
         if (switching) return;
         switching = true;
         try {
+          // Instagram's own switch, should its page ever have one. Else the camera track is swapped.
           if (found.flip) { found.flip.el.click(); return; }
           if (await replaceCamera()) return;
-          var self = document.querySelector('video[data-unhooked-video-tile="self"]');
-          if (!self || !found.end || (found.video && isOn(found.video) === false)) return;
-          var gear = document.querySelector('[aria-label="Settings" i], [aria-label="Call settings" i]')?.closest('button,[role="button"]');
-          if (gear && await pickCamera(gear)) return;
-          // Some engines can switch a live track. Request the exact side and check the result.
-          var track = self.srcObject?.getVideoTracks?.()[0];
-          var target = rearCamera ? 'user' : 'environment';
-          if (track && track.readyState === 'live' && track.applyConstraints && track.getSettings().facingMode) {
-            var constraints = Object.assign({}, track.getConstraints(), { facingMode: { exact: target } });
-            await track.applyConstraints(constraints);
-            if (track.getSettings().facingMode === target) return;
-          }
-          send({ type: 'flipFailed' });
+          // Nothing to switch while the camera is off or the call is over.
+          if (found.end && !(found.video && isOn(found.video) === false)) send({ type: 'flipFailed' });
         } catch (_) {
           send({ type: 'flipFailed' });
         } finally {
@@ -1189,12 +1083,13 @@ extension CallDesk {
     """
 }
 
-/// The little menu under the call button in a chat: audio or video.
+/// The little menu under the call button in a chat: audio or video. Made to look like the iPhone's own
+/// menus (Liquid Glass on iOS 26 and later, icon first, no dividers), like the photo menu beside it.
 struct CallMenu: View {
     let spot: CGRect
     let pick: (Bool) -> Void
     let dismiss: () -> Void
-    private let width: CGFloat = 190
+    private let width: CGFloat = 214
 
     var body: some View {
         GeometryReader { geometry in
@@ -1205,34 +1100,48 @@ struct CallMenu: View {
                     .onTapGesture(perform: dismiss)
                 VStack(spacing: 0) {
                     row("Audio call", icon: "phone") { pick(false) }
-                    Divider()
                     row("Video call", icon: "video") { pick(true) }
                 }
+                .padding(.vertical, 8)
                 .frame(width: width)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+                .modifier(MenuGlass())
                 // Right under the button, and never off the screen's edge.
-                .offset(x: min(max(spot.maxX - width, 8), geometry.size.width - width - 8), y: spot.maxY + 4)
-                .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
+                .offset(x: min(max(spot.maxX - width, 8), geometry.size.width - width - 8), y: spot.maxY + 6)
+                .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))
             }
         }
     }
 
     private func row(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
-                Text(title)
-                Spacer()
+            HStack(spacing: 14) {
                 Image(systemName: icon)
+                    .font(.system(size: 18, weight: .regular))
+                    .frame(width: 26)
+                Text(title)
+                Spacer(minLength: 0)
             }
             .font(.body)
             .foregroundStyle(.primary)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .frame(height: 46)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+    }
+}
+
+/// Liquid Glass where the iPhone has it (iOS 26 and later), frosted glass before that.
+private struct MenuGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        } else {
+            content
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .shadow(color: .black.opacity(0.2), radius: 14, y: 4)
+        }
     }
 }
 

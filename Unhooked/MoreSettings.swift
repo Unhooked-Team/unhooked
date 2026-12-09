@@ -67,22 +67,22 @@ struct LabView: View {
             } footer: {
                 Text("Answers a tap at once and is also there in the messages list. Switch it off to get Instagram's bar back, with the gear in the old Reels slot.")
             }
+            // Liquid Glass only exists from iOS 26 on: older iPhones never see this switch.
+            if RuleStore.glassAvailable {
+                Section {
+                    Toggle("Liquid Glass bottom bar", isOn: toggle(\.glassBar))
+                        .disabled(!store.ownBar)
+                } footer: {
+                    Text("The bottom bar floats over the page as a capsule of Apple's Liquid Glass, like in Instagram's newest app, and posts scroll on underneath it. Needs Unhooked's own bottom bar. Follows Reduce Transparency in the iPhone's settings.")
+                }
+            }
 
             Section {
-                #if DEBUG
-                Toggle("Live messages", isOn: Binding(
-                    get: { store.scrollWhileClosingKeyboard && store.liveKeyboard },
-                    set: { toggle(\.liveKeyboard).wrappedValue = $0 }
-                ))
-                .disabled(!store.scrollWhileClosingKeyboard)
-                Text("Try moving the live list with the keyboard in supported chats. Leave scrolling on for this trial.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                #endif
-                Toggle("Scroll while closing keyboard", isOn: toggle(\.scrollWhileClosingKeyboard))
+                Toggle("Live messages", isOn: toggle(\.liveKeyboard))
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("On keeps the position reached by the swipe. Off uses the earlier gesture and keeps the position where the swipe began.")
+                Text("In a chat, the messages and the message box move together with the keyboard. If a chat ever looks wrong when the keyboard opens or closes, switch this off: Unhooked then slides a picture of the chat instead.")
             }
 
             Section {

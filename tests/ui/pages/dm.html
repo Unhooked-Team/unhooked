@@ -8,6 +8,9 @@ h1{margin:0;padding:12px 16px;font-size:20px;background:#eef;display:flex;justif
 </style></head><body><script>
 function say(t){try{webkit.messageHandlers.unhooked.postMessage({type:'testLog',text:t})}catch(e){}}
 var reverse = new URLSearchParams(location.search).has('reverse');
+var wrap = new URLSearchParams(location.search).has('wrap');
+// "pill": the message box built like Instagram's (row with 16 px padding > outline > filled inside > box).
+var pill = new URLSearchParams(location.search).has('pill');
 var replyTrial = new URLSearchParams(location.search).has('replies');
 var LIST='<h1>MESSAGES LIST<input id="find" placeholder="Search" style="font-size:16px;width:150px"></h1><div id="list"><div class="row" onclick="openChat()">Chat 1</div><div class="row" onclick="openChat()">Chat 2</div><div class="row" onclick="openChat()">Chat 3</div><div class="row" onclick="openChat()">Chat 4</div><div class="row" onclick="openChat()">Chat 5</div><div class="row" onclick="openChat()">Chat 6</div><div class="row" onclick="openChat()">Chat 7</div><div class="row" onclick="openChat()">Chat 8</div><div class="row" onclick="openChat()">Chat 9</div><div class="row" onclick="openChat()">Chat 10</div><div class="row" onclick="openChat()">Chat 11</div><div class="row" onclick="openChat()">Chat 12</div><div class="row" onclick="openChat()">Chat 13</div><div class="row" onclick="openChat()">Chat 14</div><div class="row" onclick="openChat()">Chat 15</div><div class="row" onclick="openChat()">Chat 16</div><div class="row" onclick="openChat()">Chat 17</div><div class="row" onclick="openChat()">Chat 18</div><div class="row" onclick="openChat()">Chat 19</div><div class="row" onclick="openChat()">Chat 20</div><div class="row" onclick="openChat()">Chat 21</div><div class="row" onclick="openChat()">Chat 22</div><div class="row" onclick="openChat()">Chat 23</div><div class="row" onclick="openChat()">Chat 24</div><div class="row" onclick="openChat()">Chat 25</div><div class="row" onclick="openChat()">Chat 26</div><div class="row" onclick="openChat()">Chat 27</div><div class="row" onclick="openChat()">Chat 28</div><div class="row" onclick="openChat()">Chat 29</div><div class="row" onclick="openChat()">Chat 30</div></div><div id="end">END OF LIST PAGE</div>';
 var CHAT='<h1>CHAT<span role="button"><svg aria-label="Conversation information" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg></span></h1><div id="list"><div class="msg">Message 1</div><div class="msg">Message 2</div><div class="msg">Message 3</div><div class="msg">Message 4</div><div class="msg">Message 5</div><div class="msg">Message 6</div><div class="msg">Message 7</div><div class="msg">Message 8</div><div class="msg">Message 9</div><div class="msg">Message 10</div><div class="msg">Message 11</div><div class="msg">Message 12</div><div class="msg">Message 13</div><div class="msg">Message 14</div><div class="msg">Message 15</div><div class="msg">Message 16</div><div class="msg">Message 17</div><div class="msg">Message 18</div><div class="msg">Message 19</div><div class="msg">Message 20</div><div class="msg">Message 21</div><div class="msg">Message 22</div><div class="msg">Message 23</div><div class="msg">Message 24</div><div class="msg">Message 25</div><div class="msg">Message 26</div><div class="msg">Message 27</div><div class="msg">Message 28</div><div class="msg">Message 29</div><div class="msg">Message 30</div><div class="msg">Message 31</div><div class="msg">Message 32</div><div class="msg">Message 33</div><div class="msg">Message 34</div><div class="msg">Message 35</div><div class="msg">Message 36</div><div class="msg">Message 37</div><div class="msg">Message 38</div><div class="msg">Message 39</div><div class="msg">Message 40</div></div><div id="bar"><div id="box" contenteditable="true" role="textbox" aria-label="Message"></div><span>Send</span></div><div id="end">END OF CHAT PAGE</div>';
@@ -26,6 +29,12 @@ function draw(){
         row.appendChild(reply);
       });
       Array.from(l.children).reverse().forEach(function(row){ l.appendChild(row); });
+      // "wrap": a box around the list that begins where the list does, as a chat page may have one.
+      if(wrap){
+        var around=document.createElement('div');
+        around.style.cssText='flex:1;min-height:0;display:flex;flex-direction:column';
+        l.parentNode.insertBefore(around,l); around.appendChild(l);
+      }
       var report = function(){ say('chat offset=' + Math.round(-l.scrollTop)); };
       l.addEventListener('scroll', report, {passive:true});
       report();
@@ -38,7 +47,36 @@ function draw(){
         say('live controls aligned='+(gap<10)+' viewport='+innerHeight);
       },450);
     }).observe(l,{attributes:true,attributeFilter:['data-unhooked-live']});
-    var b=document.getElementById('box'); b.addEventListener('focus',function(){say('box focus')}); b.addEventListener('blur',function(){say('box blur')}); b.addEventListener('input',function(){say('box holds '+b.textContent.length+' letters')});}
+    if(pill){
+      var bar=document.getElementById('bar'), box=document.getElementById('box'), send=bar.querySelector('span');
+      bar.style.cssText='display:flex;padding:16px;border:0;background:#fff';
+      var edge=document.createElement('div'); edge.style.cssText='flex:1;display:flex;border:1px solid #ccc;border-radius:22px';
+      var fill=document.createElement('div'); fill.style.cssText='flex:1;display:flex;align-items:center;gap:8px;background:#fff;border-radius:22px;padding:0 11px;min-height:44px';
+      box.style.cssText='border:0;flex:1;min-height:18px;padding:0';
+      fill.append(box,send); edge.append(fill); bar.append(edge);
+      // Sending, as Instagram does it: the button keeps the typing, and the box is emptied by script.
+      send.setAttribute('role','button');
+      send.addEventListener('mousedown',function(e){ e.preventDefault(); });
+      send.addEventListener('touchstart',function(e){ e.preventDefault(); },{passive:false});
+      send.addEventListener('touchend',function(e){ e.preventDefault(); say('sent '+box.textContent.length+' letters'); box.textContent=''; },{passive:false});
+      var endNote=document.getElementById('end'); if(endNote) endNote.remove();
+      // A header like Instagram's: back button, picture, bold name with the username under it, (i).
+      var h=document.querySelector('h1'), info=h.querySelector('span[role=button]');
+      h.textContent=''; h.style.cssText='display:flex;align-items:center;gap:10px;padding:8px 16px;background:#fff;font-size:16px';
+      var back=document.createElement('span'); back.setAttribute('role','button'); back.style.cssText='display:inline-flex;padding:8px;margin-right:2px';
+      back.innerHTML='<svg aria-label="Back" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>';
+      var pic=document.createElement('span'); pic.style.cssText='width:32px;height:32px;border-radius:50%;background:#c9a;flex-shrink:0';
+      var names=document.createElement('div'); names.style.cssText='flex:1;min-width:0;line-height:1.2';
+      names.innerHTML='<div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A rather long display name here</div><div style="font-size:12px;color:#888">some.username_123</div>';
+      h.append(back,pic,names,info);
+      var lastGap='';
+      setInterval(function(){
+        var r=edge.getBoundingClientRect();
+        var g='pill gap='+Math.round(innerHeight-r.bottom)+' fill='+getComputedStyle(fill).backgroundColor+' edge='+getComputedStyle(edge).borderTopColor;
+        if(g!==lastGap){ lastGap=g; say(g); }
+      },100);
+    }
+    var b=document.getElementById('box'); b.addEventListener('focus',function(){say('box focus')}); b.addEventListener('blur',function(){var st=(new Error().stack||'').split('\n').slice(1,4).join(' < ').replace(/\s+/g,' ').slice(0,160);say('box blur'+(st?' from '+st:' (no script)'))}); b.addEventListener('input',function(){say('box holds '+b.textContent.length+' letters')});}
   say(chat?'chat drawn':'list drawn');
 }
 // Like Instagram: the address changes at once, the new page is drawn a moment later.

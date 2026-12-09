@@ -140,6 +140,94 @@ struct BottomBar: View {
     }
 }
 
+/// Lab: the bottom bar as a floating capsule of Liquid Glass, as in Instagram's newest app (iOS 26 and
+/// later only). Built the way Apple describes for custom bars: one glass shape for the whole bar,
+/// interactive because it is tapped, and a lighter capsule that slides to the selected button. The
+/// system adapts the glass to what scrolls underneath, and to Reduce Transparency and Increase Contrast.
+@available(iOS 26.0, *)
+struct GlassBottomBar: View {
+    @ObservedObject var bar: BarState
+    /// The page underneath is dark: the glass and the icons follow it.
+    let dark: Bool
+    var messagesOnly = false
+    let go: (BarState.Tab) -> Void
+    let openSettings: () -> Void
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 23 points above the screen's edge on iPhones with a home bar, as in Instagram's app; 12 without.
+    private static let lift: CGFloat = {
+        let bottom = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .first?.safeAreaInsets.bottom ?? 0
+        return bottom > 0 ? bottom - 23 : -12
+    }()
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if !messagesOnly {
+                item(.home, "house", "house.fill", "Home")
+                item(.search, "magnifyingglass", "magnifyingglass", "Search")
+            }
+            button("Unhooked settings", on: false, action: openSettings) {
+                Image(systemName: "gearshape").font(.system(size: 22, weight: .regular))
+            }
+            item(.messages, "paperplane", "paperplane.fill", "Messages")
+                .overlay {
+                    if bar.unread, bar.selected != .messages {
+                        Circle().fill(.red).frame(width: 9, height: 9).offset(x: 13, y: -11)
+                            .accessibilityLabel("New messages")
+                    }
+                }
+            if !messagesOnly || bar.profilePath != nil {
+                button("Profile", on: bar.selected == .profile, action: { bar.tapped(.profile); go(.profile) }) {
+                    AsyncImage(url: bar.avatar) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Image(systemName: "person.crop.circle").font(.system(size: 22))
+                    }
+                    .frame(width: 26, height: 26)
+                    .clipShape(Circle())
+                }
+            }
+        }
+        .padding(4)
+        .frame(height: 58)
+        .foregroundStyle(.primary)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, 22)
+        .offset(y: Self.lift)
+        .environment(\.colorScheme, dark ? .dark : .light)
+        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.8), value: bar.selected)
+    }
+
+    private func item(_ tab: BarState.Tab, _ icon: String, _ filled: String, _ name: String) -> some View {
+        let on = bar.selected == tab
+        return button(name, on: on, action: { bar.tapped(tab); go(tab) }) {
+            Image(systemName: on ? filled : icon)
+                .font(.system(size: 22, weight: on && icon == filled ? .heavy : .regular))
+        }
+    }
+
+    private func button<Label: View>(_ name: String, on: Bool, action: @escaping () -> Void,
+                                     @ViewBuilder label: () -> Label) -> some View {
+        Button(action: action) {
+            label()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    // The lighter capsule behind the selected button. One shape, it slides between buttons.
+                    if on {
+                        Capsule().fill(Color.primary.opacity(0.1))
+                            .matchedGeometryEffect(id: "selected", in: selection)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(BarButtonStyle())
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// The button gives a little under the finger, so a tap is felt before anything else happens.
 private struct BarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

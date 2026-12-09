@@ -261,14 +261,36 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             (model.webView?.superview as? WebContainerView)?.typing = WebContainerView.Typing(
                 listTop: number("listTop"), stripBottom: number("stripBottom"), pageHeight: number("height"),
                 atEnd: body["atEnd"] as? Bool ?? false, at: Date(), sig: body["sig"] as? String ?? "", upside: body["upside"] as? Bool ?? false,
-                live: body["live"] as? Bool ?? false)
+                live: body["live"] as? Bool ?? false, lift: CGFloat(body["lift"] as? Double ?? 0))
             #if DEBUG
             DebugLog.write("typing: list begins at \(Int(number("listTop"))), strip ends at \(Int(number("stripBottom"))) of \(Int(number("height"))), list at its end: \(body["atEnd"] as? Bool ?? false)")
             #endif
-        #if DEBUG
         case "liveListLost":
             (model.webView?.superview as? WebContainerView)?.liveListLost()
+        #if DEBUG
+        case "liveTiming":
+            let frames = body["frames"] as? Int ?? 0, ms = max(1, body["ms"] as? Int ?? 1)
+            PerfLog.write("live \((body["up"] as? Bool) == true ? "up" : "down") timing: page drew \(frames) times in \(ms) ms (\(frames * 1000 / ms) a second), longest gap \(body["worst"] as? Int ?? -1) ms, slide handed over after \(body["ready"] as? Int ?? -1) ms")
         #endif
+        case "boxEmptied":
+            // The page emptied the box being typed in (a message was sent). Tell the keyboard the text
+            // changed, as any text field does after changing its own text, so it starts again with a capital.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let webView = self?.model.webView else { return }
+                func typingView(_ view: UIView) -> (UIView & UITextInput)? {
+                    if view.isFirstResponder, let input = view as? (UIView & UITextInput) { return input }
+                    for inner in view.subviews { if let found = typingView(inner) { return found } }
+                    return nil
+                }
+                guard let input = typingView(webView) else { return }
+                input.inputDelegate?.selectionWillChange(input)
+                input.inputDelegate?.selectionDidChange(input)
+                input.inputDelegate?.textWillChange(input)
+                input.inputDelegate?.textDidChange(input)
+                #if DEBUG
+                DebugLog.write("box emptied, keyboard told")
+                #endif
+            }
         case "typingSig":
             // The chat changed while a box is typed in (a message came or went, the box grew).
             (model.webView?.superview as? WebContainerView)?.typing?.sig = body["sig"] as? String ?? ""
