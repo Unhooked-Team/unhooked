@@ -1,5 +1,15 @@
 # Unhooked lab report
 
+## 9 Dec | Performance and gestures
+
+| Experiment | Files | Test and result | Keep |
+|---|---|---|---|
+| Live messages 594d4d5 | GuardScript, SwipeBack, RuleStore, MoreSettings, WebCoordinator, GestureTests, dm.html | Partly. Live dismissal and Lab switch passed on simulator. The editor and Send moved together, viewport stayed 812 pt and offset held at 350 pt on reopen. | Debug only. Enable Scroll while closing keyboard and Live messages. Verify timing on a phone. |
+| Page work d36c83c | GuardScript, guard-test.js, GestureTests, scan-audit.html | Partly. In 3 seconds inbox searches on unrelated changes fell from 62 to 5. Quick navigation button and heading scans each fell from 35 to 4. Local page logged both hiding checks passing but Xcode lost the run. | Keep narrower observers and skip stale work. CPU savings unmeasured. |
+| Call polling 4fbba0f | CallDesk | Yes locally. Mock audio and video passed. Script checks found zero Release stats timers and no overlapping device queries. | Keep backoff. Real audio routes unverified. |
+| Back gesture 97a71d6 | ContentView, SwipeBack, GuardScript, guard-test.js | Partly. 111 script checks passed. Debug built. Simulator run yYTCoC stopped during app swipe startup. | Trial only. Eight history slots, fewer forward checks, skip busy rows. |
+| Page watchdog f2ab09c | WebModel, WebCoordinator | Partly. Debug built. Runner failed before watchdog test. | One probe per load at a time, loading duration and cover state. No automatic reload. |
+
 ## Live messages and performance audit
 
 **Keeping the list full height works on a local page.** It is worth testing with the real keyboard. The app still uses the original snapshot path. No product code or settings changed.
