@@ -748,7 +748,11 @@ enum GuardScript {
       }
       // A few times a second is plenty for all of the above. tickSoon() is for right after a page change.
       setInterval(tick, 600);
-      function tickSoon() { setTimeout(tick, 120); }
+      var pendingTick = null;
+      function tickSoon() {
+        if (pendingTick) return;
+        pendingTick = setTimeout(function () { pendingTick = null; tick(); }, 120);
+      }
       // startWatching performs the initial tick when the body is available.
       if (typeof MutationObserver === 'undefined') document.addEventListener('DOMContentLoaded', tick);
 
@@ -1725,14 +1729,24 @@ enum GuardScript {
           var previous = null, bounds = '';
           function inboxFrame() {
             if (round !== settleRound || location.pathname !== '/direct/inbox/') return;
-            var anchor = replaced(marks) && samplePage().find(function (el) {
-              var rect = el.getBoundingClientRect();
-              return rect.height > 0 && rect.height < innerHeight / 2 && rect.width > 0 &&
-                el.getAttribute('aria-busy') !== 'true' && Number(getComputedStyle(el).opacity) > 0;
-            });
-            var rect = anchor && anchor.getBoundingClientRect();
-            var key = rect && [rect.left, rect.top, rect.width, rect.height].join(',');
-            if ((anchor && anchor === previous && bounds === key) || Date.now() - started >= 600) {
+            var elapsed = Date.now() - started;
+            // Shared wrappers can survive a route change. After a short grace
+            // period also accept a new visible row inside a reused container.
+            var anchor = null, key = '';
+            if (replaced(marks) || elapsed >= 120) {
+              var samples = samplePage();
+              for (var i = 0; i < samples.length; i++) {
+                var el = samples[i];
+                if (marks.indexOf(el) >= 0 || el.closest('[aria-busy="true"],[role="progressbar"]')) continue;
+                var rect = el.getBoundingClientRect();
+                if (rect.height <= 0 || rect.height >= innerHeight / 2 || rect.width <= 0 ||
+                    Number(getComputedStyle(el).opacity) === 0) continue;
+                anchor = el;
+                key = [rect.left, rect.top, rect.width, rect.height].map(Math.round).join(',');
+                break;
+              }
+            }
+            if ((anchor && anchor === previous && bounds === key) || elapsed >= 600) {
               tellApp({ type: 'settled' });
               tickSoon();
               return;
@@ -1770,13 +1784,15 @@ enum GuardScript {
             goHome();
             return;
           }
-          var marks = name === 'pushState' ? samplePage() : null;
           var result = original.apply(this, arguments);
           if (name === 'pushState') {
             depth += 1;
             tellApp({ type: 'route', kind: 'push', depth: depth, overlay: overlayPush });
             overlayPush = false;
-            settleSoon(marks);
+            // The cover exists only on back. A late forward reply could
+            // otherwise lift it before the matching pop reaches the page.
+            settleRound++;
+            tickSoon();
             moved();
           }
           markPage();

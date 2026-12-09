@@ -12,17 +12,9 @@ final class WebContainerView: UIView {
     let filler = UIView()
     // MARK: The keyboard
     //
-    // The page ends where the keyboard begins. The web view itself is told nothing about the keyboard
-    // (see `ignoreKeyboard`): left to itself it makes room inside the page and slides the whole page
-    // up, which is right for a web view that lies under the keyboard and wrong for one that ends above it.
-    //
-    // Without a keyboard the page ends where this view ends (`toBottom`). With one about, the page has
-    // a height of its own (`toHeight`), set in one of three ways:
-    //   - the keyboard is up, or under a finger that drags it down: the height follows the system's
-    //     keyboard guide, frame by frame (`layoutSubviews`);
-    //   - the keyboard comes up or goes down by itself in a chat that stands at its newest message:
-    //     `glide`, the messages and the box move in the keyboard's own animation;
-    //   - it comes or goes anywhere else: `follow`, the page's edge travels with it frame by frame.
+    // Normally the web view changes height once, then follows interactive
+    // movement via the keyboard guide. The Debug live list stays full height.
+    // ignoreKeyboard prevents WebKit from applying a second inset.
 
     private var toBottom: NSLayoutConstraint!
     private var toHeight: NSLayoutConstraint!
@@ -31,8 +23,7 @@ final class WebContainerView: UIView {
     private let guideMark = UIView()
     /// A keyboard is up (or under a finger), and the page's height is the guide's.
     private var tracksGuide = false
-    /// A view nobody sees. It is moved with the keyboard's own timing, so where it is at any moment
-    /// tells how far the keyboard has come.
+    /// Pins the outer scroll offset during a single keyboard resize.
     private var paceLink: CADisplayLink?
     private var paceRound = 0
     /// Lies over the page below its top part while the messages glide (see `glide`).
@@ -69,6 +60,8 @@ final class WebContainerView: UIView {
         let at: Date
     }
     private var kept: Kept?
+
+    func discardKeyboardPicture() { kept = nil }
     private var usedKept = false
     #if DEBUG
     private var liveKeyboard = false
@@ -120,8 +113,7 @@ final class WebContainerView: UIView {
     /// and the box ride on the keyboard, the top of the page stays where it is. When the keyboard has
     /// arrived the picture comes off, and the page underneath looks the same.
     ///
-    /// Everything else (`follow`): the page's bottom edge travels with the keyboard frame by frame
-    /// and the page lays itself out as fast as it can. The top stays put, what is at the bottom lags.
+    /// Other layouts resize once without animating the web content.
     func keyboardMoves(to inset: CGFloat, duration: TimeInterval, curve: UInt) {
         let started = CACurrentMediaTime()
         let from = webView.frame.height
@@ -531,7 +523,7 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
         let withBar: Bool
         let tab: BarState.Tab?
     }
-    /// One picture per step forward since the page was loaded. nil where we have none.
+    /// Up to eight history steps, oldest first. Missing pictures are nil.
     private var pictures: [Picture?] = []
     /// The page as it looked when a finger last went down on it.
     private var atLastTouch: Picture?
@@ -576,27 +568,39 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
         if !enabled { pictures.removeAll(); atLastTouch = nil }
     }
 
+    // Keep the immediate destination for the next swipe. Older history entries
+    // can release their pictures without changing the page's history depth.
+    func reduceMemoryUse() {
+        container?.discardKeyboardPicture()
+        atLastTouch = nil
+        for index in pictures.indices.dropLast() { pictures[index] = nil }
+    }
+
     // MARK: Messages from the page script
 
     /// The page moved. `overlay` is true when the "step" is something that opened on top of the page
     /// (the Reel viewer in a chat), where the screen has already changed by the time we hear of it.
     func route(kind: String, depth: Int, overlay: Bool) {
         guard isEnabled else { return }
+        container?.discardKeyboardPicture()
+        defer { atLastTouch = nil }
         switch kind {
         case "init":
             pictures.removeAll()
+        case "pop":
+            if !pictures.isEmpty { pictures.removeLast() }
         case "push":
             // An ordinary step: the screen still shows the page being left, so copy it now.
             pictures.append(overlay ? atLastTouch : (currentPicture() ?? atLastTouch))
         default:
             break
         }
-        while pictures.count > depth { pictures.removeLast() }
-        while pictures.count < depth { pictures.append(nil) }
-        // Keep memory in check: only the most recent pages keep their picture.
-        if pictures.count > 8 {
-            for index in 0..<(pictures.count - 8) { pictures[index] = nil }
-        }
+        // The script reports its absolute history depth. Bound storage and work
+        // even on long sessions or a malformed message from the web page.
+        let target = min(8, max(0, depth))
+        if pictures.count > 8 { pictures.removeFirst() }
+        while pictures.count > target { pictures.removeLast() }
+        while pictures.count < target { pictures.insert(nil, at: 0) }
     }
 
     func touched() {
@@ -727,7 +731,10 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
         fillButtonOfPreviousPage()
         coverRound += 1
         let round = coverRound
-        container.webView.goBack()
+        guard container.webView.goBack() != nil else {
+            uncover()
+            return
+        }
         // Safety net only. The page normally reports in well under half a second.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             if self?.isCovering == true, self?.coverRound == round { self?.uncover() }
@@ -744,7 +751,8 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
         shown = nil
         onUncover?()
         let swipe = swipeRound
-        UIView.animate(withDuration: 0.12) {
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.12,
+                       delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
             container.underlay.alpha = 0
         } completion: { _ in
             // A new swipe may have started during the fade and is using the picture layer again.

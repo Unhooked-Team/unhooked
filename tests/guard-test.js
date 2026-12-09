@@ -409,7 +409,12 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   frames.shift()();
   frames.shift()();
   check('back: no reveal while the inbox is empty', settled() === 0);
-  row = { getAttribute: () => null, getBoundingClientRect: () => ({ top, left: 0, width: 400, height: 60 }) };
+  let busy = true;
+  row = { closest: () => busy ? row : null, getBoundingClientRect: () => ({ top, left: 0, width: 400, height: 60 }) };
+  frames.shift()();
+  frames.shift()();
+  check('back: a stable loading indicator is not an inbox row', settled() === 0);
+  busy = false;
   frames.shift()();
   top += 20;
   frames.shift()();
@@ -420,6 +425,14 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   inbox.history.pushState(null, '', '/direct/t/123/');
   frames.shift()();
   check('back: a later navigation cancels the queued check', settled() === 1 && !frames.length);
+}
+
+{
+  const forward = run('/direct/inbox/');
+  let hits = 0;
+  forward.ctx.document.elementFromPoint = () => { hits++; return null; };
+  forward.history.pushState(null, '', '/direct/t/123/');
+  check('forward: skip the back gesture hit tests', hits === 0);
 }
 
 // 18. keyboard: a flick down on the message box ends the typing

@@ -120,6 +120,9 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.limitReached)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            model.swipeBack?.reduceMemoryUse()
+        }
         .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
             if scenePhase == .active { model.checkLimits() }
             #if DEBUG
