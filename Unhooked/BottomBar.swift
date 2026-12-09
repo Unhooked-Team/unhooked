@@ -164,12 +164,16 @@ struct GlassBottomBar: View {
 
     /// Apple's plain glass comes out mid grey over a dark page. Instagram's dark bar is tinted almost to
     /// black (measured on W's phone, 9 Dec 2026: bar 17 of 255 over a page of 15, ours was 47), so in
-    /// dark the glass gets a black tint. In light the plain glass is kept. (The phone darkens the tint far
-    /// more than the simulator. On W's phone: no tint 47, 0.29 gave 20, 0.4 gave 9, 0.62 gave 0; 0.32 for 17.)
+    /// dark the glass gets a black tint, and in light a white one. (The phone darkens the tint far
+    /// more than the simulator. On W's phone: no tint 47, 0.29 gave 20, 0.4 gave 9, 0.62 gave 0; 0.32 gave 17.5, so 0.33.)
     private var glass: Glass {
-        dark ? .regular.tint(Color.black.opacity(Self.darkTint)).interactive() : .regular.interactive()
+        dark ? .regular.tint(Color.black.opacity(Self.darkTint)).interactive()
+             : .regular.tint(Color.white.opacity(Self.lightTint)).interactive()
     }
-    static let darkTint = 0.32
+    static let darkTint = 0.33
+    /// Light: Instagram's bar is plain white (255, measured 9 Dec 2026); the untinted glass gave 250 to 253,
+    /// a white tint of 0.3 gives 255.
+    static let lightTint = 0.3
 
     var body: some View {
         HStack(spacing: 0) {
@@ -226,8 +230,9 @@ struct GlassBottomBar: View {
                     // The lighter capsule behind the selected button. One shape, it slides between buttons.
                     if on {
                         // Over the darker glass in dark mode it needs more white to come out as Instagram's (66 of 255;
-                        // on the phone 0.26 over a bar of 9 gave 73).
-                        Capsule().fill(Color.primary.opacity(dark ? 0.21 : 0.1))
+                        // on the phone 0.26 over a bar of 9 gave 73, 0.21 over 17.5 gave 67). In light Instagram's pill is
+                        // 240 over a white bar; black 0.1 gave 227, 0.06 gave 244, so 0.08.
+                        Capsule().fill(Color.primary.opacity(dark ? 0.205 : 0.08))
                             .matchedGeometryEffect(id: "selected", in: selection)
                     }
                 }
