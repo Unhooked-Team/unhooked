@@ -131,7 +131,9 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
     private var loggedOut = false
     /// True once Instagram's "Start call" button in the call window has been pressed for this call.
     private var startPressed = false
+    #if DEBUG
     private var windowOpened = Date()
+    #endif
     /// The last thing that happened, in plain words. Shown in Settings so a problem can be reported.
     private(set) var lastEvent = "Not started."
 
@@ -162,17 +164,12 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
         configuration.userContentController.addUserScript(
             WKUserScript(source: Self.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // The call window is made from this same setup, so its script is added here too.
-        #if DEBUG
-        let record = "true"
-        #else
-        let record = "false"
-        #endif
         // Before the call page's own code: keep hold of its connections and camera streams, so the
         // camera can be switched and the other side's sound watched (see earlyScript).
         configuration.userContentController.addUserScript(
             WKUserScript(source: Self.earlyScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         configuration.userContentController.addUserScript(
-            WKUserScript(source: Self.windowScript.replacingOccurrences(of: "%RECORD%", with: record),
+            WKUserScript(source: Self.windowScript,
                          injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         configuration.userContentController.add(self, name: "unhookedDesk")
         // A computer-sized page, so Instagram lays out its computer site as usual.
@@ -359,12 +356,10 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             }
         case "flipFailed":
             model?.showToast("Camera switch unavailable")
+        #if DEBUG
         case "flipLog":
-            #if DEBUG
             PerfLog.write("CALL camera switched by \(body["how"] ?? "?") to \(body["to"] ?? "?"), \(body["senders"] ?? 0) sender(s)")
-            #endif
         case "callDump":
-            #if DEBUG
             // Testing aid: what Instagram's call page is made of (its buttons and short texts), kept in the
             // app's Documents folder so the call screen can be fitted to the real page.
             guard let json = body["json"] as? String,
@@ -377,7 +372,7 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
             } else {
                 try? Data(line.utf8).write(to: file)
             }
-            #endif
+        #endif
         default:
             break
         }
@@ -459,8 +454,8 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
         window.isInspectable = true
         #endif
         startPressed = false
-        windowOpened = Date()
         #if DEBUG
+        windowOpened = Date()
         if let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("call-page.jsonl"))
         }
@@ -608,6 +603,67 @@ final class CallDesk: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigati
 }
 
 extension CallDesk {
+    #if DEBUG
+    private static let errorProbe = """
+      window.__unhookedErrors = [];
+      function note(text) {
+        var list = window.__unhookedErrors;
+        if (list.length < 30) list.push(String(text).slice(0, 200));
+      }
+      window.addEventListener('error', function (e) { note('error: ' + (e.message || e)); });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason; note('rejected: ' + (r && (r.name + ' ' + r.message) || r));
+      });
+    """
+    private static let audioProbe = """
+      var lastDump = '';
+      // Debug only. Missing counters and a quiet microphone are different cases.
+      // Poll serially so a slow WebKit reply never piles up more requests.
+      var lastAudio = '';
+      async function sampleAudio() {
+        if (!found.end) return;
+        var rows = 0, counters = 0, packets = 0, errors = 0;
+        for (var pc of liveConnections()) {
+          try {
+            var report = await pc.getStats();
+            report.forEach(function (st) {
+              if (st.type !== 'inbound-rtp' || (st.kind !== 'audio' && st.mediaType !== 'audio')) return;
+              rows++;
+              if (Number.isFinite(st.packetsReceived)) { counters++; packets += st.packetsReceived; }
+            });
+          } catch (e) { errors++; }
+        }
+        var summary = JSON.stringify({audioRows: rows, counters: counters, packets: counters ? packets : null, errors: errors});
+        if (summary !== lastAudio) { lastAudio = summary; send({ type: 'callDump', json: summary }); }
+      }
+      setTimeout(function poll() {
+        sampleAudio().finally(function () { setTimeout(poll, 1000); });
+      }, 1000);
+    """
+    private static let pageProbe = """
+        var page = { path: location.pathname, title: document.title.slice(0, 60), width: window.innerWidth, height: window.innerHeight,
+          buttons: list.slice(0, 50).map(function (b) { return { label: b.label.slice(0, 60), text: b.text, pressed: b.pressed, tag: b.el.tagName,
+            x: Math.round(b.rect.left), y: Math.round(b.rect.top), w: Math.round(b.rect.width), h: Math.round(b.rect.height) }; }),
+          videos: Array.prototype.map.call(all, function (v) { var q = v.getBoundingClientRect(); return { vw: v.videoWidth, vh: v.videoHeight, muted: v.muted, paused: v.paused,
+            x: Math.round(q.left), y: Math.round(q.top), w: Math.round(q.width), h: Math.round(q.height) }; }),
+          audios: document.querySelectorAll('audio').length, texts: texts.slice(0, 40),
+          errors: (window.__unhookedErrors || []).slice(-10),
+          labels: Array.from(new Set(Array.from(document.querySelectorAll('[aria-label], [title], img[alt]')).map(function (n) {
+            return (n.getAttribute('aria-label') || n.getAttribute('title') || n.getAttribute('alt') || '').trim().slice(0, 60); })
+            .filter(function (l) { return l; }))).slice(0, 60) };
+        var dumpKey = JSON.stringify([page.path, page.buttons.map(function (b) { return b.label + '|' + b.text; }), page.videos.length, page.texts, page.labels, page.errors]);
+        if (dumpKey !== lastDump) { lastDump = dumpKey; send({ type: 'callDump', json: JSON.stringify(page) }); }
+    """
+    private static let flipProbe = """
+        send({ type: 'flipLog', how: 'replaceTrack', to: target, senders: senders.length });
+    """
+    #else
+    private static let errorProbe = ""
+    private static let audioProbe = ""
+    private static let pageProbe = ""
+    private static let flipProbe = ""
+    #endif
+
     /// The script that runs in Instagram's call window.
     ///
     /// Instagram's call page is made for a computer screen. This script does three things:
@@ -624,15 +680,7 @@ extension CallDesk {
       if (window.__unhookedPCs) return;
       if (!window.opener && location.pathname.indexOf('/call') !== 0) return;
       window.__unhookedPCs = [];
-      window.__unhookedErrors = [];
-      function note(text) {
-        var list = window.__unhookedErrors;
-        if (list.length < 30) list.push(String(text).slice(0, 200));
-      }
-      window.addEventListener('error', function (e) { note('error: ' + (e.message || e)); });
-      window.addEventListener('unhandledrejection', function (e) {
-        var r = e.reason; note('rejected: ' + (r && (r.name + ' ' + r.message) || r));
-      });
+    \(CallDesk.errorProbe)
       var Original = window.RTCPeerConnection;
       if (Original) {
         // A subclass, so the page's connections behave exactly as before; they are only kept in a list.
@@ -668,7 +716,6 @@ extension CallDesk {
       if (window.__unhookedCallPage) return;
       if (!(window.opener || /^\\/call/.test(location.pathname))) return;
       window.__unhookedCallPage = true;
-      var RECORD = %RECORD%;
       function send(o) { try { window.webkit.messageHandlers.unhookedDesk.postMessage(o); } catch (e) {} }
 
       function labelOf(el) {
@@ -866,31 +913,8 @@ extension CallDesk {
       };
 
       var found = {};
-      var last = '', lastDump = '';
-      // Debug only. Missing counters and a quiet microphone are different cases.
-      // Poll serially so a slow WebKit reply never piles up more requests.
-      var lastAudio = '';
-      async function sampleAudio() {
-        if (!found.end) return;
-        var rows = 0, counters = 0, packets = 0, errors = 0;
-        for (var pc of liveConnections()) {
-          try {
-            var report = await pc.getStats();
-            report.forEach(function (st) {
-              if (st.type !== 'inbound-rtp' || (st.kind !== 'audio' && st.mediaType !== 'audio')) return;
-              rows++;
-              if (Number.isFinite(st.packetsReceived)) { counters++; packets += st.packetsReceived; }
-            });
-          } catch (e) { errors++; }
-        }
-        var summary = JSON.stringify({audioRows: rows, counters: counters, packets: counters ? packets : null, errors: errors});
-        if (summary !== lastAudio) { lastAudio = summary; send({ type: 'callDump', json: summary }); }
-      }
-      if (RECORD) {
-        setTimeout(function poll() {
-          sampleAudio().finally(function () { setTimeout(poll, 1000); });
-        }, 1000);
-      }
+      var last = '';
+    \(CallDesk.audioProbe)
       function read() {
         var list = buttons();
         found = {};
@@ -927,20 +951,7 @@ extension CallDesk {
                       canFlipCamera: !!found.flip, rearCamera: rearCamera, status: statusLine(texts) };
         var key = JSON.stringify(state);
         if (key !== last) { last = key; send(state); }
-        if (RECORD) {
-          var page = { path: location.pathname, title: document.title.slice(0, 60), width: window.innerWidth, height: window.innerHeight,
-            buttons: list.slice(0, 50).map(function (b) { return { label: b.label.slice(0, 60), text: b.text, pressed: b.pressed, tag: b.el.tagName,
-              x: Math.round(b.rect.left), y: Math.round(b.rect.top), w: Math.round(b.rect.width), h: Math.round(b.rect.height) }; }),
-            videos: Array.prototype.map.call(all, function (v) { var q = v.getBoundingClientRect(); return { vw: v.videoWidth, vh: v.videoHeight, muted: v.muted, paused: v.paused,
-              x: Math.round(q.left), y: Math.round(q.top), w: Math.round(q.width), h: Math.round(q.height) }; }),
-            audios: document.querySelectorAll('audio').length, texts: texts.slice(0, 40),
-            errors: (window.__unhookedErrors || []).slice(-10),
-            labels: Array.from(new Set(Array.from(document.querySelectorAll('[aria-label], [title], img[alt]')).map(function (n) {
-              return (n.getAttribute('aria-label') || n.getAttribute('title') || n.getAttribute('alt') || '').trim().slice(0, 60); })
-              .filter(function (l) { return l; }))).slice(0, 60) };
-          var dumpKey = JSON.stringify([page.path, page.buttons.map(function (b) { return b.label + '|' + b.text; }), page.videos.length, page.texts, page.labels, page.errors]);
-          if (dumpKey !== lastDump) { lastDump = dumpKey; send({ type: 'callDump', json: JSON.stringify(page) }); }
-        }
+    \(CallDesk.pageProbe)
       }
 
       // Sound from the loudspeaker or from the small one at the ear: the page's players are sent to
@@ -1092,7 +1103,7 @@ extension CallDesk {
         // The old camera is let go without telling the page (a script stop raises no "ended").
         stopOld();
         rearCamera = target === 'environment';
-        send({ type: 'flipLog', how: 'replaceTrack', to: target, senders: senders.length });
+    \(CallDesk.flipProbe)
         return true;
       }
       async function switchCamera() {

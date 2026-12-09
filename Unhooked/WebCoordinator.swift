@@ -234,10 +234,6 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             let far = CGFloat(body["distance"] as? Double ?? 0) >= WebCoordinator.pullFinger && !(model.webView?.isLoading ?? false)
             model.pull.set(0, live: false)
             if far { reloadAfterPull() }
-        case "loginInfo":
-            #if DEBUG
-            PerfLog.write("LOGIN \(body["text"] as? String ?? "")")
-            #endif
         case "postSeen":
             if let id = body["id"] as? String { UsageTracker.shared.notePostSeen(id) }
         case "blockedReel":
@@ -254,10 +250,10 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
                 DebugLog.write("haptic \(kind.rawValue)")
                 #endif
             }
+        #if DEBUG
         case "reply":
-            #if DEBUG
             DebugLog.write("reply started by a swipe")
-            #endif
+        #endif
         case "typing":
             // A box was tapped to type in. What the page says about it decides how the page moves
             // when the keyboard comes up (see `keyboardMoves` in WebContainerView).

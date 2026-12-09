@@ -62,8 +62,8 @@ final class WebContainerView: UIView {
     private var kept: Kept?
 
     func discardKeyboardPicture() { kept = nil }
-    private var usedKept = false
     #if DEBUG
+    private var usedKept = false
     private var liveKeyboard = false
 
     func liveListLost() {
@@ -115,7 +115,9 @@ final class WebContainerView: UIView {
     ///
     /// Other layouts resize once without animating the web content.
     func keyboardMoves(to inset: CGFloat, duration: TimeInterval, curve: UInt) {
+        #if DEBUG
         let started = CACurrentMediaTime()
+        #endif
         let from = webView.frame.height
         let to = max(1, bounds.height - inset)
         paceRound += 1
@@ -153,12 +155,16 @@ final class WebContainerView: UIView {
         let why = typing.map { whyNoGlide($0, from: from, to: to) ?? "" } ?? "the page said nothing about the box"
         if why.isEmpty, let typing, let picture = webView.snapshotView(afterScreenUpdates: false) {
             glide(picture, listTop: typing.listTop, from: from, to: to, up: inset > 0, duration: duration, options: options, round: round)
+            #if DEBUG
             let full = max(from, to)
             let odd = abs(typing.pageHeight - full) >= 2 ? String(format: ", page was %.0f at the tap, is %.0f", typing.pageHeight, full) : ""
             perfBegan(started, "glide", odd + (usedKept ? ", kept picture" : ""), inset: inset, duration: duration)
+            #endif
             return
         }
+        #if DEBUG
         perfBegan(started, "once", ", no glide: " + why, inset: inset, duration: duration)
+        #endif
         once(to: to, up: inset > 0, duration: duration, round: round)
     }
 
@@ -235,7 +241,9 @@ final class WebContainerView: UIView {
             before = kept.picture
         }
         kept = nil
+        #if DEBUG
         usedKept = before != nil
+        #endif
         let sig = typing?.sig ?? ""
         // The picture from the top of the list down, cut off above it: this is what slides.
         let sheet = UIView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: max(0, picture.bounds.height - listTop)))
@@ -298,6 +306,7 @@ final class WebContainerView: UIView {
         }
     }
 
+    #if DEBUG
     // For keyboard-perf.log (see PerfLog). Debug builds only write it.
     private var perfPath = ""
     private var perfText = ""
@@ -334,14 +343,15 @@ final class WebContainerView: UIView {
     private func perfEnded() {
         guard !perfPath.isEmpty else { return }
         perfPath = ""
-        #if DEBUG
         PerfLog.write(String(format: "%@ | %d frames in %.0f ms, longest wait %.0f ms, %d waits over 25 ms",
                              perfText, perfFrames, (CACurrentMediaTime() - perfStart) * 1000, perfWorst, perfSlow))
-        #endif
     }
+    #endif
 
     @objc private func pinStep() {
+        #if DEBUG
         perfFrame()
+        #endif
         let scroll = webView.scrollView
         guard scroll.contentOffset != pinned else { return }
         for key in scroll.layer.animationKeys() ?? [] where key.hasPrefix("bounds") { scroll.layer.removeAnimation(forKey: key) }
@@ -384,7 +394,9 @@ final class WebContainerView: UIView {
     /// The keyboard has arrived. Up: from here on the page's height is the keyboard guide's, so that a
     /// finger dragging the keyboard down takes the page along. Gone: the page ends where this view ends.
     private func arrive(up: Bool) {
+        #if DEBUG
         perfEnded()
+        #endif
         stopPace()
         UIView.performWithoutAnimation {
             if up {
