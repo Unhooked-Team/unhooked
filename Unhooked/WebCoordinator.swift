@@ -48,13 +48,12 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     deinit { DebugLog.write("web page's coordinator let go") }
     #endif
 
-    /// The screen with this web view is being taken down (the kind of swipe back was changed in the Lab).
-    /// The page stops, and the ties that would keep it alive unseen are cut.
+    /// The screen with this web view is being taken down. The page stops, and the ties that would
+    /// keep it alive unseen are cut.
     func detach() {
         #if DEBUG
         DebugLog.write("web page taken down")
         #endif
-        swipeBack.detach()
         guard let webView = ownWebView else { return }
         webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "unhooked")
@@ -235,7 +234,10 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             model.pull.set(0, live: false)
             if far { reloadAfterPull() }
         case "postSeen":
-            if let id = body["id"] as? String { UsageTracker.shared.notePostSeen(id) }
+            if let id = body["id"] as? String {
+                UsageTracker.shared.notePostSeen(id)
+                model.checkPostReminder()
+            }
         case "blockedReel":
             model.showToast("Reels from friends are switched off. Change it under the gear.")
         case "colors":
@@ -267,11 +269,6 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             #endif
         case "liveListLost":
             (model.webView?.superview as? WebContainerView)?.liveListLost()
-        #if DEBUG
-        case "liveTiming":
-            let frames = body["frames"] as? Int ?? 0, ms = max(1, body["ms"] as? Int ?? 1)
-            PerfLog.write("live \((body["up"] as? Bool) == true ? "up" : "down") timing: page drew \(frames) times in \(ms) ms (\(frames * 1000 / ms) a second), longest gap \(body["worst"] as? Int ?? -1) ms, slide handed over after \(body["ready"] as? Int ?? -1) ms")
-        #endif
         case "boxEmptied":
             // The page emptied the box being typed in (a message was sent). Tell the keyboard the text
             // changed, as any text field does after changing its own text, so it starts again with a capital.

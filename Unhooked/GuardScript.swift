@@ -1440,18 +1440,6 @@ enum GuardScript {
             if (!inset) state.animations[0].onfinish = function () {
               if (live === state && !state.inset) clearLive();
             };
-            if (rules.timing && duration) {
-              // How often the page itself draws while the slide runs (60 or 120 a second), the longest
-              // gap between two drawings, and how long the slide took to be handed over to be drawn.
-              var t0 = performance.now(), frames = 0, worst = 0, last = t0, ready = -1;
-              state.animations[0].ready.then(function () { ready = performance.now() - t0; });
-              requestAnimationFrame(function tick(now) {
-                frames++; worst = Math.max(worst, now - last); last = now;
-                if (now - t0 < duration) { requestAnimationFrame(tick); return; }
-                tellApp({ type: 'liveTiming', up: !!inset, frames: frames, ms: Math.round(now - t0),
-                          worst: Math.round(worst), ready: Math.round(ready) });
-              });
-            }
             return host ? 'moved' : 'clipped';
           } catch (e) { clearLive(); return false; }
         };

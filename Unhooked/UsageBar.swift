@@ -232,6 +232,68 @@ struct MinutesField: View {
     }
 }
 
+/// A choice of a number of posts: Off, one of a few counts, or any count from 1 to 500.
+struct PostsField: View {
+    let title: String
+    let presets: [Int]
+    @Binding var posts: Int
+    @State private var custom = false
+
+    var body: some View {
+        LabeledContent(title) {
+            Menu {
+                Picker(title, selection: $posts) {
+                    Text("Off").tag(0)
+                    ForEach(presets, id: \.self) { Text("Every \($0) posts").tag($0) }
+                }
+                Divider()
+                Button("Custom\u{2026}") { custom = true }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(posts == 0 ? "Off" : posts == 1 ? "Every post" : "Every \(posts) posts")
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(Color.accentColor)
+            }
+        }
+        .sheet(isPresented: $custom) {
+            CustomPostsSheet(title: title, posts: $posts)
+                .presentationDetents([.height(340)])
+        }
+    }
+}
+
+private struct CustomPostsSheet: View {
+    let title: String
+    @Binding var posts: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var count = 30
+
+    var body: some View {
+        NavigationStack {
+            Picker("Posts", selection: $count) {
+                ForEach(1...500, id: \.self) { Text("Every \($0) \($0 == 1 ? "post" : "posts")").tag($0) }
+            }
+            .pickerStyle(.wheel)
+            .padding(.horizontal)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Set") {
+                        posts = count
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .onAppear { if posts > 0 { count = min(500, posts) } }
+    }
+}
+
 private struct CustomMinutesSheet: View {
     let title: String
     @Binding var minutes: Int

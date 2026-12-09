@@ -133,6 +133,23 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.limitReached)
+        // The scroll reminder and the "done for now" screen. Never over a call.
+        .overlay {
+            if model.ringing == nil, model.popup == nil {
+                if let posts = model.postReminder {
+                    PostReminderView(posts: posts, used: UsageTracker.shared.todayText,
+                                     done: { model.doneScrolling() },
+                                     more: { model.keepScrolling() },
+                                     settings: { model.postReminder = nil; model.showSettings = true })
+                        .transition(.opacity)
+                } else if model.doneForNow {
+                    DoneForNowView(back: { model.doneForNow = false })
+                        .transition(.opacity)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: model.postReminder)
+        .animation(.easeInOut(duration: 0.25), value: model.doneForNow)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             model.swipeBack?.reduceMemoryUse()
         }
@@ -222,6 +239,8 @@ struct ContentView: View {
                 model.checkLimits()
             } else {
                 UsageTracker.shared.stop()
+                // Left Unhooked after "I'm done for now": next time it opens as usual.
+                if phase == .background { model.doneForNow = false }
             }
         }
     }
@@ -233,13 +252,8 @@ struct ContentView: View {
             // Instagram pads its own bar for the home indicator. With it, the page ends where the bar begins.
             // (All regions, not only the screen's own: with the keyboard up the bottom edge counts as
             // the keyboard's, and the page's space jumped 34 points up and back with every keyboard.)
-            if model.systemSwipe {
-                InstagramWebController(model: model)
-                    .ignoresSafeArea(.all, edges: showBar ? [] : .bottom)
-            } else {
-                InstagramWebView(model: model)
-                    .ignoresSafeArea(.all, edges: showBar ? [] : .bottom)
-            }
+            InstagramWebView(model: model)
+                .ignoresSafeArea(.all, edges: showBar ? [] : .bottom)
 
             if model.isLoading {
                 ProgressView(value: model.progress)

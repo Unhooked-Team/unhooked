@@ -678,17 +678,10 @@ final class WebContainerView: UIView {
 /// The pictures are copies of what is already on screen, made by the system's compositor.
 /// That is instant and asks nothing of the web page, so it cannot hold up scrolling.
 @MainActor
-final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINavigationControllerDelegate {
+final class SwipeBackController: NSObject, UIGestureRecognizerDelegate {
     private weak var container: WebContainerView?
     private weak var model: WebModel?
     private let edgePan = UIScreenEdgePanGestureRecognizer()
-    /// Only with the system's swipe (see "The system's swipe" below): the navigation controller that
-    /// runs it, the page with the web view, and the page behind it that shows the picture.
-    private weak var navigation: UINavigationController?
-    private var livePage: UIViewController?
-    private var previousPage: PreviousPageController?
-    /// The system has started sliding the page for the swipe in progress.
-    private var systemSlideSeen = false
 
     /// A page as it looked, whether the bottom bar was showing under it, and which of the bar's
     /// buttons belonged to it.
@@ -733,11 +726,7 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
 
     func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
-        if let navigation {
-            navigation.interactivePopGestureRecognizer?.isEnabled = enabled
-        } else {
-            edgePan.isEnabled = enabled
-        }
+        edgePan.isEnabled = enabled
         container?.webView.allowsBackForwardNavigationGestures = !enabled
         if !enabled { pictures.removeAll(); atLastTouch = nil }
     }
@@ -813,13 +802,7 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
         #if DEBUG
         if !webView.canGoBack { DebugLog.write("swipe back: nothing to go back to") }
         #endif
-        guard webView.canGoBack else { return false }
-        if let navigation {
-            // The system's swipe: one at a time, and only with both pages in place.
-            guard !isSwiping, navigation.viewControllers.count == 2 else { return false }
-            beginSystemSwipe()
-        }
-        return true
+        return webView.canGoBack
     }
 
     @objc private func handlePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
@@ -950,151 +933,14 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
             container.underlay.alpha = 1
             container.showPicture(nil)
             container.sendSubviewToBack(container.underlay)
-            self.previousPage?.show(nil, withBar: false, color: self.previousColor, size: container.bounds.size)
         }
-    }
-
-    // MARK: The system's swipe
-    //
-    // The second way to run the swipe back (Settings > Lab, "iPhone's own swipe back"): the web view
-    // sits in the top page of a navigation controller, the page behind it shows the picture of the
-    // previous page, and the system runs the swipe between the two, with its own look and feel.
-    //
-    // (It was first built so that the keyboard would slide off with a chat under the finger, which
-    // only the system's swipe can do. That worked, but W preferred the keyboard to go down the moment
-    // the swipe begins, 7 Dec 2026. The system only takes the keyboard along if it is still up when
-    // the swipe begins, so sending it away first is all it takes.)
-    //
-    // When a swipe goes through, the system has taken the top page away and the picture is showing.
-    // The top page is put back at once, with the same picture lying over it, and from there on
-    // everything is as with the app's own swipe: go back underneath, uncover when the page is drawn.
-
-    func attach(to container: WebContainerView, navigation: UINavigationController,
-                livePage: UIViewController, previousPage: PreviousPageController) {
-        self.container = container
-        self.navigation = navigation
-        self.livePage = livePage
-        self.previousPage = previousPage
-        navigation.delegate = self
-        if let swipe = navigation.interactivePopGestureRecognizer {
-            // With the navigation bar hidden the system switches its swipe off. A delegate of our own brings it back.
-            swipe.delegate = self
-            swipe.addTarget(self, action: #selector(systemSwipeMoved(_:)))
-            // Scrolling waits for the edge swipe to say "not me", as with the app's own swipe.
-            container.webView.scrollView.panGestureRecognizer.require(toFail: swipe)
-        }
-        // The swipe back from anywhere on the page (iOS 26 and later) would fight swipe to reply and photo carousels.
-        if #available(iOS 26.0, *) { navigation.interactiveContentPopGestureRecognizer?.isEnabled = false }
-        setEnabled(RuleStore.shared.smoothSwipe)
-    }
-
-    /// The screen is being taken down: let go of the pages, so that nothing is kept alive in a circle.
-    func detach() {
-        navigation?.delegate = nil
-        navigation?.interactivePopGestureRecognizer?.delegate = nil
-        livePage = nil
-        previousPage = nil
-    }
-
-    private var previousColor: UIColor { model?.topColor ?? model?.pageColor ?? .systemBackground }
-
-    /// Called just before the system's swipe begins.
-    private func beginSystemSwipe() {
-        guard let container, let previousPage else { return }
-        isSwiping = true
-        swipeRound += 1
-        systemSlideSeen = false
-        shown = pictures.last ?? nil
-        #if DEBUG
-        DebugLog.write("system swipe back began, keyboard \(model?.keyboardUp == true ? "up" : "down"), picture \(shown == nil ? "none" : "yes")")
-        #endif
-        // Before the system starts: it would take a keyboard that is still up along with the page.
-        sendKeyboardAway()
-        previousPage.show(shown?.view, withBar: shown?.withBar ?? false, color: previousColor, size: container.bounds.size)
-    }
-
-    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
-        guard isSwiping, viewController === previousPage else { return }
-        systemSlideSeen = true
-        let round = swipeRound
-        guard let coordinator = navigationController.transitionCoordinator else { return }
-        coordinator.notifyWhenInteractionChanges { [weak self] context in
-            #if DEBUG
-            DebugLog.write(String(format: "system swipe back let go at %.0f per cent: %@", context.percentComplete * 100,
-                                  context.isCancelled ? "called off" : "leaving"))
-            #endif
-            if !context.isCancelled { self?.fillButtonOfPreviousPage() }
-        }
-        coordinator.animate(alongsideTransition: nil) { [weak self] context in
-            guard let self, self.swipeRound == round, self.isSwiping else { return }
-            if context.isCancelled {
-                self.systemSwipeCalledOff()
-            } else {
-                self.systemSwipeWentThrough()
-            }
-        }
-    }
-
-    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
-        // Safety net: the page behind is showing and nobody has dealt with it yet.
-        if viewController === previousPage, isSwiping { systemSwipeWentThrough() }
-    }
-
-    /// Safety net: the swipe began and ended without the system ever sliding the page.
-    @objc private func systemSwipeMoved(_ gesture: UIGestureRecognizer) {
-        switch gesture.state {
-        case .ended, .cancelled, .failed:
-            #if DEBUG
-            if let pan = gesture as? UIPanGestureRecognizer, let view = pan.view {
-                let names: [UIGestureRecognizer.State: String] = [.ended: "lifted", .cancelled: "broken off", .failed: "failed"]
-                DebugLog.write("system edge swipe \(names[pan.state] ?? "?"), moved \(Int(pan.translation(in: view).x)) pt, speed \(Int(pan.velocity(in: view).x)) pt/s")
-            }
-            #endif
-            if isSwiping, !systemSlideSeen { systemSwipeCalledOff() }
-        default:
-            break
-        }
-    }
-
-    /// The page is back where it was, and so is the keyboard if there was one.
-    private func systemSwipeCalledOff() {
-        guard isSwiping else { return }
-        isSwiping = false
-        shown = nil
-        previousPage?.show(nil, withBar: false, color: previousColor, size: container?.bounds.size ?? .zero)
-        #if DEBUG
-        DebugLog.write("system swipe back called off")
-        #endif
-    }
-
-    /// The system has slid the live page off, and the picture of the previous page is showing.
-    private func systemSwipeWentThrough() {
-        guard isSwiping, let container, let navigation, let previousPage else { return }
-        // The live page goes back into place with a copy of what is on screen now lying over it, so
-        // nothing is seen to change. (A copy, so that the page behind keeps its picture and it does
-        // not matter at which moment the system really puts the top page back.)
-        let cover = previousPage.copyOfPicture() ?? shown?.view
-        container.showPicture(cover, withBar: shown?.withBar ?? false)
-        container.underlay.backgroundColor = previousColor
-        container.underlay.alpha = 1
-        container.underlay.isHidden = false
-        // A new top page around the same web view. The system keeps the keyboard of a page it has put
-        // aside and gives it back when that page returns. A new page has nothing to be given back.
-        let fresh = LivePageController(container: container)
-        self.livePage = fresh
-        navigation.setViewControllers([previousPage, fresh], animated: false)
-        navigation.view.layoutIfNeeded()
-        #if DEBUG
-        DebugLog.write("system swipe back went through, live page put back under the picture")
-        #endif
-        finish()
     }
 
     /// For the scroll readout (Settings > Lab).
     var readoutText: String {
         let names = ["possible", "began", "changed", "ended", "cancelled", "failed"]
-        let state = (navigation?.interactivePopGestureRecognizer ?? edgePan).state.rawValue
-        return "\(navigation == nil ? "edge" : "system edge") \(isEnabled ? (state < names.count ? names[state] : "?") : "off")"
+        let state = edgePan.state.rawValue
+        return "edge \(isEnabled ? (state < names.count ? names[state] : "?") : "off")"
             + (isSwiping ? " SWIPING" : "") + (isCovering ? " COVER" : "") + " pics \(pictures.count)"
     }
 
@@ -1109,65 +955,4 @@ final class SwipeBackController: NSObject, UIGestureRecognizerDelegate, UINaviga
         container.bringSubviewToFront(container.underlay)
     }
     #endif
-}
-
-/// With the system's swipe: the page with the web view. It holds the container and nothing else.
-/// A new one is made around the same container each time a swipe back has gone through.
-final class LivePageController: UIViewController {
-    private let container: WebContainerView
-
-    init(container: WebContainerView) {
-        self.container = container
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
-        container.frame = view.bounds
-        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(container)
-    }
-}
-
-/// With the system's swipe: the page behind the live one. It shows the picture of the previous page
-/// while the system slides the live page off it. Where the picture is shorter than the screen because
-/// it was taken with the bottom bar showing, this page is see-through, and the bar (which sits behind
-/// everything) shows there.
-final class PreviousPageController: UIViewController {
-    private let backing = UIView()
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = false
-        backing.clipsToBounds = true
-        view.addSubview(backing)
-    }
-
-    /// A copy of what this page shows, made by the system's compositor. Only while the page is on screen.
-    func copyOfPicture() -> UIView? {
-        guard isViewLoaded, view.window != nil, !backing.subviews.isEmpty else { return nil }
-        return backing.snapshotView(afterScreenUpdates: false)
-    }
-
-    /// `size`: how big the page is. This page is not on screen between swipes and may not know.
-    func show(_ picture: UIView?, withBar: Bool, color: UIColor, size: CGSize) {
-        loadViewIfNeeded()
-        backing.subviews.forEach { $0.removeFromSuperview() }
-        if size.width > 0 { view.frame = CGRect(origin: view.frame.origin, size: size) }
-        backing.backgroundColor = color
-        backing.frame = view.bounds
-        backing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        guard let picture else { return }
-        if withBar, picture.bounds.height < view.bounds.height - 1 {
-            backing.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: picture.bounds.height)
-            backing.autoresizingMask = [.flexibleWidth]
-        }
-        picture.frame = CGRect(origin: .zero, size: picture.bounds.size)
-        picture.autoresizingMask = []
-        backing.addSubview(picture)
-    }
 }

@@ -99,8 +99,6 @@ struct ActiveRules: Codable {
     var greyscale: Bool
     /// Testing aid: the page script reports what the feed is doing (Settings, Lab, "Scroll readout").
     var debug: Bool
-    /// Debug builds: the page measures how the live keyboard slide runs (see "liveTiming").
-    var timing = false
     /// The app draws the bottom bar itself and Instagram's is hidden.
     var ownBar: Bool
     /// A call button is added to the top of a chat.
@@ -167,13 +165,6 @@ final class RuleStore {
     var smoothSwipe: Bool {
         get { Self.onUnlessOff("extra.smoothSwipe", defaults) }
         set { defaults.set(newValue, forKey: "extra.smoothSwipe") }
-    }
-
-    /// The system runs the swipe back, with its own look and feel (see "The system's swipe" in
-    /// SwipeBack.swift). Only with smoothSwipe on. Off unless switched on.
-    var systemSwipe: Bool {
-        get { defaults.bool(forKey: "extra.systemSwipe") }
-        set { defaults.set(newValue, forKey: "extra.systemSwipe") }
     }
 
     /// Liquid Glass exists from iOS 26 on.
@@ -249,6 +240,25 @@ final class RuleStore {
     var usageFlashAfter: Int {
         get { defaults.integer(forKey: "extra.usageFlash") }
         set { defaults.set(newValue, forKey: "extra.usageFlash") }
+    }
+
+    /// A "done for now?" screen every this many posts seen in the feed today. 0 means none.
+    var postReminderEvery: Int {
+        get { defaults.integer(forKey: "extra.postReminder") }
+        set {
+            defaults.set(newValue, forKey: "extra.postReminder")
+            // Counted from where today is now: switching it on late in the day asks nothing at once.
+            postReminderShownToday = newValue > 0 ? UsageTracker.shared.postsToday / newValue * newValue : 0
+        }
+    }
+
+    /// The post count the reminder last came up at today.
+    var postReminderShownToday: Int {
+        get { defaults.string(forKey: "postReminder.day") == UsageTracker.today ? defaults.integer(forKey: "postReminder.shown") : 0 }
+        set {
+            defaults.set(UsageTracker.today, forKey: "postReminder.day")
+            defaults.set(newValue, forKey: "postReminder.shown")
+        }
     }
 
     /// A gentle reminder after this many minutes in one go. 0 means none.
@@ -387,7 +397,6 @@ final class RuleStore {
             rules.blockPaths += ["^/$", "^/explore(/|$)"]
         }
         #if DEBUG
-        rules.timing = true
         // Local test pages never show the saved account's address or picture.
         if defaults.string(forKey: "testPage") != nil { rules.profilePath = ""; rules.avatar = "" }
         // Testing aid: "-debugDropAll YES" cuts every post, to see what Instagram does with an empty feed.

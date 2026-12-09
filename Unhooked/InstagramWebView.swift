@@ -23,7 +23,6 @@ struct InstagramWebView: UIViewRepresentable {
     }
 
     /// Builds the web view, starts the first page and puts the web view in its container.
-    /// The same for both kinds of swipe back.
     static func makeContainer(coordinator: WebCoordinator) -> WebContainerView {
         let store = RuleStore.shared
 
@@ -115,36 +114,5 @@ struct InstagramWebView: UIViewRepresentable {
             }
         }
         return WebContainerView(webView: webView)
-    }
-}
-
-/// The same web view, set up for the system's swipe back (Settings > Lab, "iPhone's own swipe back"):
-/// it is the top page of a navigation controller, and the page behind it shows the picture of the
-/// previous page. See "The system's swipe" in SwipeBack.swift.
-struct InstagramWebController: UIViewControllerRepresentable {
-    @ObservedObject var model: WebModel
-
-    func makeCoordinator() -> WebCoordinator {
-        WebCoordinator(model: model)
-    }
-
-    func makeUIViewController(context: Context) -> UINavigationController {
-        let container = InstagramWebView.makeContainer(coordinator: context.coordinator)
-        let livePage = LivePageController(container: container)
-        let previousPage = PreviousPageController()
-        let navigation = UINavigationController(rootViewController: previousPage)
-        navigation.setNavigationBarHidden(true, animated: false)
-        // See-through, so that the bottom bar, which sits behind the page, shows under a short picture.
-        navigation.view.backgroundColor = .clear
-        navigation.pushViewController(livePage, animated: false)
-        context.coordinator.swipeBack.attach(to: container, navigation: navigation, livePage: livePage, previousPage: previousPage)
-        context.coordinator.readout.attach(to: container, swipeBack: context.coordinator.swipeBack)
-        return navigation
-    }
-
-    func updateUIViewController(_ navigation: UINavigationController, context: Context) {}
-
-    static func dismantleUIViewController(_ navigation: UINavigationController, coordinator: WebCoordinator) {
-        coordinator.detach()
     }
 }

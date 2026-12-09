@@ -79,8 +79,6 @@ final class WebModel: ObservableObject {
     /// screen underneath it: on the way into a chat, until the chat is drawn.
     @Published var barOverPage = false
     private var keyboardWatcher: KeyboardWatcher?
-    /// Which swipe back is in use: the system's (Settings > Lab, "iPhone's own swipe back") or the app's own. The web view is set up differently for each, so this changes only when Settings closes.
-    @Published var systemSwipe = RuleStore.shared.smoothSwipe && RuleStore.shared.systemSwipe
     /// Lab: the Liquid Glass bottom bar (iOS 26 and later). Changes when Settings closes.
     @Published var glassBar = RuleStore.shared.active.glassBar
     /// The chat that is open, by Instagram's number for it. nil when no chat is open.
@@ -104,6 +102,10 @@ final class WebModel: ObservableObject {
 
     /// Today's time is up: the "that's your time for today" screen is showing.
     @Published var limitReached = false
+    /// The "that's 50 posts today" screen (Settings > Time limits, scroll reminder): the count it came up at.
+    @Published var postReminder: Int?
+    /// "I'm done for now" on that screen: the page stays covered until Unhooked has been left.
+    @Published var doneForNow = false
     /// A gentle "time for a break?" line at the top of the screen. nil when none is showing.
     @Published var breakNotice: String?
     private var breaksShown = 0
@@ -134,6 +136,8 @@ final class WebModel: ObservableObject {
             defaults.removeObject(forKey: "limit.extraDay")
             defaults.removeObject(forKey: "limit.extraMinutes")
         }
+        // "-resetReminder YES": forget which scroll reminders came up today.
+        if defaults.bool(forKey: "resetReminder") { defaults.removeObject(forKey: "postReminder.day") }
         #endif
         keyboardWatcher = KeyboardWatcher(model: self)
         #if DEBUG
@@ -183,6 +187,29 @@ final class WebModel: ObservableObject {
                 if self?.breakRound == round { self?.breakNotice = nil }
             }
         }
+    }
+
+    /// After each post counted in the feed: has today's count just passed the next reminder?
+    func checkPostReminder() {
+        let store = RuleStore.shared
+        let every = store.postReminderEvery
+        guard every > 0, postReminder == nil, !doneForNow, !limitReached, !onLoginPage, !showIntro,
+              popup == nil, ringing == nil else { return }
+        let reached = UsageTracker.shared.postsToday / every * every
+        guard reached > 0, reached > store.postReminderShownToday else { return }
+        store.postReminderShownToday = reached
+        postReminder = reached
+        Haptics.play(.send)
+    }
+
+    /// "Keep scrolling": the next reminder comes after as many posts again.
+    func keepScrolling() { postReminder = nil }
+
+    /// "I'm done for now": a calm screen over the page until Unhooked is left. (An app may not close
+    /// itself on an iPhone, so the screen says how to.)
+    func doneScrolling() {
+        postReminder = nil
+        doneForNow = true
     }
 
     /// "5 more minutes" on the limit screen.
@@ -364,17 +391,6 @@ final class WebModel: ObservableObject {
         appliedEdits = settingsEdits
         RuleStore.shared.refresh()
         glassBar = RuleStore.shared.active.glassBar
-        // The other kind of swipe back needs the web view set up anew, which starts the page afresh.
-        let wantsSystemSwipe = RuleStore.shared.smoothSwipe && RuleStore.shared.systemSwipe
-        if wantsSystemSwipe != systemSwipe {
-            needsFloatingGear = RuleStore.shared.bareMode
-            barVisible = false
-            barInstalled = false
-            barOverPage = false
-            chatThread = nil
-            systemSwipe = wantsSystemSwipe
-            return
-        }
         swipeBack?.setEnabled(RuleStore.shared.smoothSwipe)
         readout?.setEnabled(RuleStore.shared.scrollReadout)
         guard let webView else { return }

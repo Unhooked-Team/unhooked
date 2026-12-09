@@ -25,13 +25,6 @@ final class GestureTests: XCTestCase {
         let log = "\(out)/\(name).log"
         try? Data().write(to: URL(fileURLWithPath: log))
         var arguments = ["-skipIntro", "YES", "-eventLog", log] + extra
-        // Which swipe back is in use is said outright, so that a test does not depend on what an
-        // earlier one left in the app's settings. "-storedSwipe" leaves it to the settings.
-        if let index = arguments.firstIndex(of: "-storedSwipe") {
-            arguments.remove(at: index)
-        } else if !arguments.contains("-extra.systemSwipe") {
-            arguments += ["-extra.systemSwipe", "NO"]
-        }
         if let page { arguments += ["-testPage", "\(pages)/\(page)", "-testPath", path] }
         app.launchArguments = arguments
         app.launch()
@@ -65,9 +58,7 @@ final class GestureTests: XCTestCase {
         usleep(600_000)
     }
 
-    /// A swipe back almost across the screen, finger still moving when it lifts. The system's swipe
-    /// (Settings > Lab, "iPhone's own swipe back") decides for itself when a swipe counts, and in
-    /// the simulator it calls shorter ones off about every other time, with the keyboard up.
+    /// A swipe back almost across the screen, finger still moving when it lifts: one that always counts.
     private func flickBack(y: CGFloat = 0.3) {
         point(0.0, y).press(forDuration: 0.05, thenDragTo: point(0.9, y), withVelocity: 600, thenHoldForDuration: 0)
     }
@@ -77,7 +68,6 @@ final class GestureTests: XCTestCase {
         for index in 1...count { shot("\(name)-\(index)") }
     }
 
-    private let systemSwipe = ["-extra.systemSwipe", "YES"]
 
     private var fixtureInboxRow: XCUIElement {
         app.webViews.firstMatch.descendants(matching: .any)["Chat 3"].firstMatch
@@ -334,12 +324,11 @@ final class GestureTests: XCTestCase {
     /// A tap on Messages and a swipe straight back to the feed: Home must be the button filled in, at
     /// once and for good. (The page's word about the feed arrived within the moment after the tap in
     /// which it is not shown, and was dropped. Messages stayed filled in.) Only the bar strip is pictured.
-    func testBarQuickBack() { barQuickBackRun("barq", system: false) }
-    func testBarQuickBackSystem() { barQuickBackRun("barqs", system: true) }
+    func testBarQuickBack() { barQuickBackRun("barq") }
 
-    private func barQuickBackRun(_ p: String, system: Bool) {
+    private func barQuickBackRun(_ p: String) {
         DebugMark.path = "\(out)/\(p).log"
-        launch(p, extra: system ? systemSwipe : [], wait: 8)
+        launch(p, wait: 8)
         for round in 1...2 {
             DebugMark.write("tap Messages, and as soon as the list is there swipe back")
             app.buttons["Messages"].tap()
@@ -376,13 +365,9 @@ final class GestureTests: XCTestCase {
         shot("bar2-3-search")
     }
 
-    func testSwipeBack() { swipeBackRun("swipe", system: false) }
+    func testSwipeBack() { swipeBackRun("swipe") }
 
-    /// The same with the system's swipe (Settings > Lab, "iPhone's own swipe back").
-    func testSwipeBackSystem() { swipeBackRun("swipes", system: true) }
-
-    func testFixtureSwipeBackApp() { fixtureSwipeBack("fixture-swipe-app", system: false) }
-    func testFixtureSwipeBackSystem() { fixtureSwipeBack("fixture-swipe-system", system: true) }
+    func testFixtureSwipeBackApp() { fixtureSwipeBack("fixture-swipe-app") }
 
     func testDelayedInboxBack() {
         let name = "delayed-inbox"
@@ -408,20 +393,13 @@ final class GestureTests: XCTestCase {
         }
     }
 
-    private func fixtureSwipeBack(_ name: String, system: Bool) {
-        launch(name, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES"] + (system ? systemSwipe : []))
+    private func fixtureSwipeBack(_ name: String) {
+        launch(name, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES"])
         guard let message = openFixtureChat() else { return }
 
         drag(from: (0.0, 0.3), to: (0.20, 0.3), picture: "\(name)-1-held")
-        if message.exists {
-            shot("\(name)-2-short-cancelled")
-        } else {
-            // The system can complete a short swipe. Reopen the chat to measure the flick separately.
-            XCTAssertTrue(system, "The app's own swipe should cancel a short drag")
-            XCTAssertTrue(fixtureInboxRow.waitForExistence(timeout: 5))
-            shot("\(name)-2-short-completed")
-            guard openFixtureChat() != nil else { return }
-        }
+        XCTAssertTrue(message.exists, "The app's own swipe should cancel a short drag")
+        shot("\(name)-2-short-cancelled")
 
         flickBack()
         burst("\(name)-3-after-flick", count: 3)
@@ -429,9 +407,9 @@ final class GestureTests: XCTestCase {
         shot("\(name)-4-settled")
     }
 
-    private func swipeBackRun(_ p: String, system: Bool) {
+    private func swipeBackRun(_ p: String) {
         DebugMark.path = "\(out)/\(p).log"
-        launch(p, extra: system ? systemSwipe : [], wait: 8)
+        launch(p, wait: 8)
         app.buttons["Search"].tap()
         sleep(3)
         shot("\(p)-0-search")
@@ -440,25 +418,9 @@ final class GestureTests: XCTestCase {
         shot("\(p)-2-just-after")
         sleep(1)
         shot("\(p)-3-settled")
-        if system {
-            DebugMark.write("quick swipe back, finger still moving when it lifts")
-            flickBack(y: 0.5)
-            burst("\(p)-3a-quick-after")
-            sleep(1)
-            shot("\(p)-3b-quick-settled")
-        }
         // Straight after a swipe back, does the feed scroll?
         drag(from: (0.5, 0.7), to: (0.5, 0.3))
         shot("\(p)-4-scrolled")
-        if system {
-            DebugMark.write("to Search and back a second time")
-            app.buttons["Search"].tap()
-            sleep(3)
-            flickBack(y: 0.5)
-            burst("\(p)-5-second-after")
-            sleep(1)
-            shot("\(p)-6-second-settled")
-        }
     }
 
     // MARK: Haptics and settings
@@ -500,11 +462,7 @@ final class GestureTests: XCTestCase {
     /// The keyboard in a chat, on a stand-in for the messages list and a chat (tests/ui/pages/dm.html):
     /// the bar leaves in step with the list, the page ends at the keyboard, dragging the messages down
     /// into the keyboard or flicking the message box down puts it away, and it leaves with a swipe back.
-    func testKeyboard() { keyboardRun("kb", log: "keyboard", system: false) }
-
-    /// The same with the system's swipe (Settings > Lab, "iPhone's own swipe back"). The keyboard goes
-    /// down the moment a swipe back begins, as with the app's own swipe.
-    func testKeyboardSystem() { keyboardRun("kbs", log: "keyboard-system", system: true) }
+    func testKeyboard() { keyboardRun("kb", log: "keyboard") }
 
     func testKeyboardSwipeDown() {
         launch("keyboard-swipe-down", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"])
@@ -660,19 +618,8 @@ final class GestureTests: XCTestCase {
         point(0.4, 0.925).tap()
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 5) else { XCTFail("The local composer did not focus"); return }
-        shot("\(name)-0-before-short-drag")
-        // A short drag well above the message box (dragging onto the box closes the keyboard, as in Instagram).
-        // Measured from the keyboard so it lands in the same place on every phone size; read once it has
-        // finished rising (while it rises, its frame still says the bottom of the screen).
-        usleep(900_000)
-        let height = app.windows.firstMatch.frame.height
-        let start = (keyboard.frame.minY - 130) / height
-        // No long hold for a picture here: a finger held still on message text for over a second is a
-        // long press, which starts a text selection and so ends the typing (WebKit does that on every phone).
-        drag(from: (0.50, start), to: (0.50, start + 20 / height), hold: 0.3, velocity: 150)
-        usleep(1_000_000)
-        shot("\(name)-0-short-drag-after")
-        XCTAssertTrue(keyboard.exists, "A short drag on the messages closed the keyboard")
+        // (A short drag on the messages keeps the keyboard up on the phone, W checked 9 Dec 2026. In the
+        // simulator a test drag that short is often taken as a tap, which closes it, so it is not tried here.)
         drag(from: (0.50, 0.30), to: (0.50, 0.43), hold: 0.35, velocity: 150)
         guard let before = offset(), before > 30 else { XCTFail("The local list did not move to older messages"); return }
         shot("\(name)-1-before")
@@ -698,9 +645,9 @@ final class GestureTests: XCTestCase {
         XCTAssertLessThan(abs((offset() ?? 0) - after), 20, "Reopening should keep the same place in the chat")
     }
 
-    private func keyboardRun(_ p: String, log: String, system: Bool) {
+    private func keyboardRun(_ p: String, log: String) {
         DebugMark.path = "\(out)/\(log).log"
-        launch(log, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"] + (system ? systemSwipe : []), wait: 4)
+        launch(log, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"], wait: 4)
         shot("\(p)-0-list")
         DebugMark.write("tap a chat in the list")
         point(0.5, 0.30).tap()
@@ -746,13 +693,6 @@ final class GestureTests: XCTestCase {
         shot("\(p)-9-just-after")
         sleep(1)
         shot("\(p)-10-list-again")
-        if system {
-            DebugMark.write("quick swipe back, finger still moving when it lifts")
-            flickBack()
-            burst("\(p)-10a-quick-after")
-            sleep(1)
-            shot("\(p)-10b-quick-settled")
-        }
         DebugMark.write("tap the search box in the list, where the bar is showing")
         point(0.75, 0.095).tap()
         sleep(2)
@@ -761,43 +701,15 @@ final class GestureTests: XCTestCase {
         drag(from: (0.5, 0.30), to: (0.5, 0.85))
         sleep(1)
         shot("\(p)-12-search-after")
-        if system {
-            DebugMark.write("a second time: into a chat, keyboard up, short swipe called off, type, quick swipe out")
-            point(0.5, 0.30).tap()
-            sleep(2)
-            point(0.4, 0.925).tap()
-            sleep(2)
-            shot("\(p)-13-second-keyboard-up")
-            drag(from: (0.0, 0.3), to: (0.25, 0.3))
-            sleep(1)
-            shot("\(p)-14-second-called-off")
-            // A tap where the keyboard's letters are: if the keyboard is still up and the box still has the typing, a letter arrives.
-            point(0.5, 0.80).tap()
-            sleep(1)
-            shot("\(p)-15-second-typed")
-            flickBack()
-            burst("\(p)-16-second-after")
-            sleep(1)
-            shot("\(p)-17-second-list")
-            DebugMark.write("into a chat once more, no keyboard, swipe out held and quick")
-            point(0.5, 0.30).tap()
-            sleep(2)
-            drag(from: (0.0, 0.3), to: (0.5, 0.3), picture: "\(p)-18-no-keyboard-held")
-            sleep(1)
-            flickBack()
-            sleep(1)
-            shot("\(p)-19-list")
-        }
     }
 
     /// For a video of the motion (tests/probes/batch-record.sh): a chat, the keyboard comes up with a
     /// tap on the message box, goes down with a flick on the box, comes up again, and a swipe back.
-    func testKeyboardRise() { keyboardRiseRun("rise", system: false) }
-    func testKeyboardRiseSystem() { keyboardRiseRun("rises", system: true) }
+    func testKeyboardRise() { keyboardRiseRun("rise") }
 
-    private func keyboardRiseRun(_ p: String, system: Bool) {
+    private func keyboardRiseRun(_ p: String) {
         DebugMark.path = "\(out)/\(p).log"
-        launch(p, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES", "-keyboardTrace", "YES"] + (system ? systemSwipe : []), wait: 4)
+        launch(p, page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES", "-keyboardTrace", "YES"], wait: 4)
         point(0.5, 0.30).tap()
         sleep(2)
         DebugMark.write("tap the message box")
@@ -816,62 +728,68 @@ final class GestureTests: XCTestCase {
         shot("\(p)-2-list")
     }
 
-    /// The Lab switch "iPhone's own swipe back". Switched on in Settings, the page starts afresh and
-    /// the system runs the swipe back. Switched off again, the app's own swipe is back. The log says
-    /// which swipe ran each time. The switch is left off at the end.
-    func testLabSwitch() {
-        DebugMark.path = "\(out)/labswitch.log"
-        launch("labswitch", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-storedSwipe"], wait: 4)
-        func flipSwitch(_ picture: String) {
-            app.buttons["Unhooked settings"].tap()
-            sleep(2)
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Lab")).firstMatch.tap()
-            sleep(1)
-            app.switches["iPhone's own swipe back"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-            sleep(1)
-            shot(picture)
-            app.navigationBars.buttons.firstMatch.tap()
-            sleep(1)
-            app.buttons["Done"].tap()
-            sleep(4)
-        }
-        func intoChatAndBack(_ picture: String) {
-            point(0.5, 0.30).tap()
-            sleep(2)
-            flickBack()
-            sleep(2)
-            shot(picture)
-        }
-        DebugMark.write("as the app starts: into a chat and swipe back")
-        intoChatAndBack("labswitch-0-start")
-        DebugMark.write("switch flipped in the Lab, Settings closed")
-        flipSwitch("labswitch-1-lab-on")
-        shot("labswitch-2-page-again")
-        DebugMark.write("into a chat and swipe back")
-        intoChatAndBack("labswitch-3-after-swipe")
-        DebugMark.write("switch flipped back in the Lab, Settings closed")
-        flipSwitch("labswitch-4-lab-off")
-        DebugMark.write("into a chat and swipe back")
-        intoChatAndBack("labswitch-5-after-swipe")
+    /// Scroll reminder (Settings > Time limits): a stand-in feed with today's count set to just under the
+    /// reminder. The next post counted brings up "That's 50 posts today". Keep scrolling: gone, and not
+    /// back before the next fifty. Then at 100, "I'm done for now" covers the page until the app is left.
+    func testPostReminder() {
+        let extra = ["-extra.postReminder", "50"]
+        launch("post-reminder", page: "feed.html", path: "/", extra: extra + ["-debugPosts", "49", "-resetReminder", "YES"], wait: 3)
+        let fifty = app.staticTexts["That's 50 posts today"]
+        XCTAssertTrue(fifty.waitForExistence(timeout: 15), "No reminder at 50 posts")
+        shot("post-reminder-1-fifty")
+        app.buttons["Keep scrolling"].tap()
+        XCTAssertTrue(fifty.waitForNonExistence(timeout: 3))
+        sleep(3)
+        XCTAssertFalse(fifty.exists, "The reminder came back before the next fifty")
+        shot("post-reminder-2-kept-scrolling")
+
+        launch("post-reminder-2", page: "feed.html", path: "/", extra: extra + ["-debugPosts", "99"], wait: 3)
+        let hundred = app.staticTexts["That's 100 posts today"]
+        XCTAssertTrue(hundred.waitForExistence(timeout: 15), "No reminder at 100 posts")
+        app.buttons["I'm done for now"].tap()
+        let done = app.staticTexts["Done for now"]
+        XCTAssertTrue(done.waitForExistence(timeout: 3))
+        shot("post-reminder-3-done")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        sleep(2)
+        XCTAssertFalse(done.exists, "Still covered after leaving the app and coming back")
+        shot("post-reminder-4-back")
     }
 
-    /// Looking into when the system lets a swipe back out of a chat go through with the keyboard up:
-    /// swipes at several speeds and lengths, the log says for each how it ended.
-    func testSystemFlicks() {
-        DebugMark.path = "\(out)/flicks.log"
-        launch("flicks", page: "dm.html", path: "/direct/inbox/", extra: ["-testHistory", "YES", "-softKeyboard", "YES"] + systemSwipe, wait: 4)
-        for (speed, far, rest) in [(1200.0, 0.75, 0.0), (2500.0, 0.75, 0.0), (5000.0, 0.9, 0.0), (600.0, 0.9, 0.0), (1200.0, 0.75, 0.0), (600.0, 0.9, 0.5)] {
-            // On the list this opens a chat. In a chat it lands on a message and does nothing.
-            point(0.5, 0.30).tap()
-            sleep(2)
-            // In a chat without keyboard this is the message box. With the keyboard up it lands on the keyboard.
-            point(0.4, 0.925).tap()
-            sleep(2)
-            DebugMark.write("swipe back at \(Int(speed)) pt/s to \(far), resting \(rest) s")
-            point(0.0, 0.3).press(forDuration: 0.05, thenDragTo: point(far, 0.3), withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: rest)
-            sleep(2)
+    /// Settings > Time limits > Scroll reminder > Custom: any count from the wheel. (Set in the screen
+    /// itself, not by launch argument: a launch argument would hide what the screen saves.) Off at the end.
+    func testPostReminderCustom() {
+        launch("post-reminder-custom", page: "plain.html", path: "/", extra: ["-openSettings", "YES"], wait: 3)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Time limits")).firstMatch.tap()
+        sleep(1)
+        app.swipeUp()
+        sleep(1)
+        let label = app.staticTexts["Scroll reminder"]
+        XCTAssertTrue(label.waitForExistence(timeout: 3))
+        // The choice is written at the right end of the row.
+        func openMenu() {
+            label.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+                .withOffset(CGVector(dx: app.windows.firstMatch.frame.width * 0.75, dy: 0)).tap()
+            sleep(1)
         }
-        shot("flicks-end")
+        openMenu()
+        shot("post-reminder-custom-0-menu")
+        app.buttons["Custom\u{2026}"].firstMatch.tap()
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 3))
+        wheel.adjust(toPickerWheelValue: "Every 35 posts")
+        sleep(1)
+        shot("post-reminder-custom-1-wheel")
+        app.buttons["Set"].tap()
+        sleep(1)
+        shot("post-reminder-custom-2-set")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Every 35 posts")).firstMatch.exists
+                      || app.staticTexts["Every 35 posts"].exists, "The custom count did not stick")
+        openMenu()
+        app.buttons["Off"].firstMatch.tap()
+        sleep(1)
     }
 
     /// Settings: the Lab and About are screens of their own, and calls are a switch in the Lab.

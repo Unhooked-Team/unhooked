@@ -296,6 +296,7 @@ struct SettingsView: View {
         if store.showUsageBar { parts.append("Timer") }
         if store.dailyLimit > 0 { parts.append("\(MinutesField.text(store.dailyLimit)) a day") }
         if store.breakEvery > 0 { parts.append("Break \(MinutesField.text(store.breakEvery))") }
+        if store.postReminderEvery > 0 { parts.append(store.postReminderEvery == 1 ? "Every post" : "\(store.postReminderEvery) posts") }
         return parts.isEmpty ? "Off" : parts.joined(separator: " \u{00B7} ")
     }
 
@@ -373,6 +374,17 @@ struct LimitSettings: View {
                              ))
             } footer: {
                 Text("A line at the top of the screen after that long in one go.")
+            }
+            Section {
+                PostsField(title: "Scroll reminder", presets: [25, 50, 75, 100, 150, 200], posts: Binding(
+                    get: { store.postReminderEvery },
+                    set: { newValue in
+                        store.postReminderEvery = newValue
+                        model.objectWillChange.send()
+                    }
+                ))
+            } footer: {
+                Text("Each time you pass that many posts in your feed today, Unhooked asks if you're done for now. You can always keep scrolling.")
             }
         }
         .navigationTitle("Time limits")
