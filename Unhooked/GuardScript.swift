@@ -1772,6 +1772,120 @@ enum GuardScript {
         })();
       }
 
+      // ---------------------------------------------------------------- login boxes for AutoFill
+
+      // iOS fills the username and the password together only when the page says which box is
+      // which. Instagram's login boxes do not, so AutoFill filled just one of them (W's phone,
+      // 8 Dec 2026). On the login pages the password box and the text box before it are labelled.
+      (function () {
+        function onLogin() {
+          return location.pathname === '/' || /^\/(accounts\/(login|onetap|two_factor)|challenge)/.test(location.pathname);
+        }
+        // For finding out why AutoFill fills only part (debug builds log it on the phone): which boxes
+        // the page has and how long their text is after a fill. Never the text itself.
+        var reported = '';
+        function describe(box) {
+          return [box.type, 'name=' + (box.name || '-'), 'ac=' + (box.getAttribute('data-unhooked-ac') || box.getAttribute('autocomplete') || '-'),
+            'form=' + (box.form ? 'yes' : 'no')].join(' ');
+        }
+        function watch(box, role) {
+          if (box.__unhookedWatched) { return; }
+          box.__unhookedWatched = true;
+          ['input', 'change'].forEach(function (kind) {
+            box.addEventListener(kind, function (event) {
+              tellApp({ type: 'loginInfo', text: kind + ' ' + role + ' length=' + (box.value || '').length +
+                ' inputType=' + (event.inputType || '-') + ' trusted=' + event.isTrusted });
+            });
+          });
+        }
+        // Instagram's login boxes sit in no form at all (W's phone, 8 Dec 2026: forms=0), and AutoFill
+        // filled nothing. The boxes are given an empty form of their own to belong to, through the
+        // form attribute, so they stay exactly where Instagram put them. Sending that form does
+        // nothing: Instagram's own Log in button and its Return key handling still do the logging in.
+        function loginForm() {
+          var form = document.getElementById('unhooked-login-form');
+          if (!form) {
+            form = document.createElement('form');
+            form.id = 'unhooked-login-form';
+            form.setAttribute('autocomplete', 'on');
+            form.style.display = 'none';
+            form.addEventListener('submit', function (event) { event.preventDefault(); });
+            (document.body || document.documentElement).appendChild(form);
+          }
+          return form;
+        }
+        function join(box) {
+          if (!box.form) { loginForm(); box.setAttribute('form', 'unhooked-login-form'); }
+        }
+        function label() {
+          if (!onLogin()) { return; }
+          var pass = document.querySelector('input[type="password"]');
+          if (!pass) { return; }
+          join(pass);
+          var boxes = Array.prototype.slice.call(document.querySelectorAll('input'));
+          var summary = location.pathname + ' forms=' + document.querySelectorAll('form').length + ' | ' +
+            boxes.filter(function (b) { return b.type !== 'hidden' && b.type !== 'file'; }).map(describe).join(' | ');
+          if (summary !== reported) { reported = summary; tellApp({ type: 'loginInfo', text: 'boxes ' + summary }); }
+          if (!pass.hasAttribute('data-unhooked-ac')) { pass.setAttribute('data-unhooked-ac', pass.getAttribute('autocomplete') || '-'); }
+          watch(pass, 'password');
+          if (pass.getAttribute('autocomplete') !== 'current-password') { pass.setAttribute('autocomplete', 'current-password'); }
+          var all = Array.prototype.slice.call(document.querySelectorAll('input'));
+          for (var i = all.indexOf(pass) - 1; i >= 0; i--) {
+            var type = all[i].type;
+            if (type === 'text' || type === 'email' || type === 'tel') {
+              if (!all[i].hasAttribute('data-unhooked-ac')) { all[i].setAttribute('data-unhooked-ac', all[i].getAttribute('autocomplete') || '-'); }
+              if (all[i].getAttribute('autocomplete') !== 'username') { all[i].setAttribute('autocomplete', 'username'); }
+              watch(all[i], 'username');
+              join(all[i]);
+              break;
+            }
+          }
+        }
+        function safeLabel() { try { label(); } catch (e) {} }
+        safeLabel();
+        setInterval(safeLabel, 800);
+      })();
+
+      // ---------------------------------------------------------------- posts seen
+
+      // Counts each feed post once, when at least half of it (or half the screen) has been in view.
+      // Only the post's short code goes to the app, so a post seen twice counts once. That gives the
+      // "posts seen today" number in the line at the top. Nothing else about the post is kept.
+      (function () {
+        if (typeof IntersectionObserver === 'undefined') { return; }
+        var counted = {};
+        var watched = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+        function codeOf(article) {
+          var link = article.querySelector('a[href*="/p/"], a[href*="/reel/"]');
+          var found = link && /\/(?:p|reel)\/([^\/?#]+)/.exec(link.getAttribute('href') || '');
+          return found ? found[1] : null;
+        }
+        var watcher = new IntersectionObserver(function (entries) {
+          if (location.pathname !== home) { return; }
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) { return; }
+            var enough = entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= window.innerHeight * 0.6;
+            if (!enough) { return; }
+            var code = codeOf(entry.target);
+            if (!code || counted[code]) { return; }
+            counted[code] = true;
+            tellApp({ type: 'postSeen', id: code });
+          });
+        }, { threshold: [0, 0.3, 0.6, 0.9] });
+        // A cheap look for new posts now and then, rather than watching every change Instagram makes.
+        setInterval(function () {
+          if (location.pathname !== home || document.hidden) { return; }
+          var posts = document.querySelectorAll('article');
+          for (var i = 0; i < posts.length; i++) {
+            if (watched) {
+              if (watched.has(posts[i])) { continue; }
+              watched.add(posts[i]);
+            }
+            watcher.observe(posts[i]);
+          }
+        }, 1200);
+      })();
+
       // "depth" counts how many steps forward we are since this page was loaded.
       var depth = 0;
       tellApp({ type: 'route', kind: 'init', depth: 0 });

@@ -18,7 +18,7 @@ struct LimitView: View {
                 Image(systemName: "hourglass")
                     .font(.system(size: 44, weight: .light))
                     .foregroundStyle(.secondary)
-                Text("That's your \(minutes) minutes for today")
+                Text("That's your \(MinutesField.text(minutes)) for today")
                     .font(.title2.weight(.semibold))
                     .multilineTextAlignment(.center)
                 Text(extra > 0 ? "Time in Unhooked today: \(used), with \(extra) extra minutes." : "Time in Unhooked today: \(used).")

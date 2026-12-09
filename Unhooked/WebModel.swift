@@ -15,6 +15,42 @@ final class WebModel: ObservableObject {
 
     @Published var showSettings = false
     @Published var showIntro = false
+    /// The Help sheet: login help, why Instagram opens here, and what Unhooked can and can't see.
+    @Published var showHelp = false
+
+    /// The one rule for screens opened from other screens: closing one brings back the screen it
+    /// was opened from. Settings opened from Help comes back to Help; the intro shown again from
+    /// Settings or Help comes back there.
+    enum Screen { case settings, help }
+    var afterSettings: Screen?
+    var afterIntro: Screen?
+
+    /// Called when Settings or the intro has closed: opens the screen it came from, if any.
+    func returnAfter(_ closed: inout Screen?) {
+        guard let back = closed else { return }
+        closed = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            switch back {
+            case .settings: self?.showSettings = true
+            case .help: self?.showHelp = true
+            }
+        }
+    }
+    /// True on Instagram's login pages. A "Need help logging in?" bar shows there, and the time line does not.
+    /// Logging in is not scrolling: time is not counted there, and no limit or break reminder shows.
+    @Published var onLoginPage = false {
+        didSet {
+            guard onLoginPage != oldValue else { return }
+            if onLoginPage {
+                UsageTracker.shared.stop()
+                limitReached = false
+                breakNotice = nil
+            } else if UIApplication.shared.applicationState == .active {
+                UsageTracker.shared.start()
+                checkLimits()
+            }
+        }
+    }
     /// True when the gear could not be placed in Instagram's bottom bar, so the app shows its own.
     @Published var needsFloatingGear = false
     /// Goes up every time a setting is changed, so the page can be refreshed afterwards.
@@ -90,6 +126,12 @@ final class WebModel: ObservableObject {
         if defaults.bool(forKey: "skipIntro") { showIntro = false }
         if defaults.bool(forKey: "showIntro") { showIntro = true }
         if defaults.bool(forKey: "openSettings") { showSettings = true }
+        if defaults.bool(forKey: "openHelp") { showHelp = true }
+        // "-resetExtra YES": forget today's extra minutes, so "5 more minutes" can be tried again.
+        if defaults.bool(forKey: "resetExtra") {
+            defaults.removeObject(forKey: "limit.extraDay")
+            defaults.removeObject(forKey: "limit.extraMinutes")
+        }
         #endif
         keyboardWatcher = KeyboardWatcher(model: self)
         #if DEBUG
@@ -107,6 +149,11 @@ final class WebModel: ObservableObject {
     func checkLimits() {
         let store = RuleStore.shared
         let usage = UsageTracker.shared
+        // Not while logging in.
+        if onLoginPage {
+            limitReached = false
+            return
+        }
         // The limit is for scrolling. It does not interrupt a call, and it does not apply in messages-only mode.
         let applies = store.dailyLimit > 0 && !store.active.messagesOnly && popup == nil && ringing == nil && !showIntro
         if applies {
@@ -128,7 +175,7 @@ final class WebModel: ObservableObject {
             breaksShown = due
             breakRound += 1
             let round = breakRound
-            breakNotice = "\(due * store.breakEvery) minutes in one go. Time for a short break?"
+            breakNotice = "\(MinutesField.text(due * store.breakEvery)) in one go. Time for a short break?"
             Haptics.play(.send)
             DispatchQueue.main.asyncAfter(deadline: .now() + 9) { [weak self] in
                 if self?.breakRound == round { self?.breakNotice = nil }

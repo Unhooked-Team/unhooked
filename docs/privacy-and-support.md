@@ -1,6 +1,6 @@
 # Unhooked: privacy and support
 
-Last updated: 7 December 2026
+Last updated: 7 December 2026. The current version is at https://unhooked-team.github.io/privacy/
 
 Unhooked is an iPhone app that shows instagram.com and hides parts of it, such as Reels. It is made by Panagis Xydis. Contact: unhookedteam@gmail.com
 

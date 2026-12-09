@@ -229,6 +229,18 @@ final class RuleStore {
         }
     }
 
+    /// The line at the top with today's time and posts seen. On unless switched off.
+    var showUsageBar: Bool {
+        get { defaults.object(forKey: "extra.usageBar") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "extra.usageBar") }
+    }
+
+    /// The line at the top turns red and pulses once today's time passes this many minutes. 0 means never.
+    var usageFlashAfter: Int {
+        get { defaults.integer(forKey: "extra.usageFlash") }
+        set { defaults.set(newValue, forKey: "extra.usageFlash") }
+    }
+
     /// A gentle reminder after this many minutes in one go. 0 means none.
     var breakEvery: Int {
         get { defaults.integer(forKey: "extra.breakEvery") }

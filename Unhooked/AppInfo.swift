@@ -7,10 +7,17 @@ enum AppInfo {
     static let madeBy = "Made by Panagis Xydis, an engineering student"
     /// Opens a new email for suggestions and bug reports.
     static let feedbackEmail = "unhookedteam@gmail.com"
-    /// The app's page on GitHub, with its source code.
-    static let website = "https://github.com/Unhooked-Team/unhooked"
-    /// The privacy policy and support page. The App Store asks for both.
-    static let privacyPolicy = "https://github.com/Unhooked-Team/unhooked/blob/main/docs/privacy-and-support.md"
+    /// Unhooked's public website (GitHub Pages, repo Unhooked-Team/Unhooked-Team.github.io).
+    static let website = "https://unhooked-team.github.io/"
+    /// The privacy policy and the support page. The App Store asks for both.
+    static let privacyPolicy = "https://unhooked-team.github.io/privacy/"
+    static let support = "https://unhooked-team.github.io/support/"
+    /// The source code on GitHub. Empty while the code repo is private: the "code is open" and
+    /// "Star it on GitHub" links stay hidden until this is filled in.
+    static let sourceCode = ""
+
+    /// Where to support Unhooked on the web (a donation page). Empty: the button says "Coming soon".
+    static let supportURL = ""
 
     /// The number in the app's App Store address, once it has one. Turns on "Rate Unhooked". Example: "6757661674".
     static let appStoreID = ""
@@ -33,6 +40,8 @@ enum AppInfo {
             "Focus: messages only, a daily limit and a break reminder.",
             "Comments can be hidden. A red dot on Messages when something is new.",
             "Calls are in the Lab as a beta.",
+            "Today's time and the posts you've seen, in a line at the top.",
+            "Help for signing in, and a page on what Unhooked can and can't see.",
         ]),
     ]
 }

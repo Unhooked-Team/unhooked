@@ -11,6 +11,7 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     private var progressObservation: NSKeyValueObservation?
     private var sizeObservation: NSKeyValueObservation?
     private var colorObservation: NSKeyValueObservation?
+    private var urlObservation: NSKeyValueObservation?
     let swipeBack: SwipeBackController
     let readout = ScrollReadout()
 
@@ -88,11 +89,34 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
                 if scrollView.bounces != slides { scrollView.bounces = slides }
             }
         }
+        // The address also changes without a page load (Instagram moves between its pages itself).
+        urlObservation = webView.observe(\.url, options: [.initial, .new]) { [weak self] webView, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let login = WebCoordinator.isLoginPage(webView.url)
+                if self.model.onLoginPage != login {
+                    self.model.onLoginPage = login
+                    #if DEBUG
+                    PerfLog.write("LOGIN typing view class \(login ? "original" : "without strip")")
+                    #endif
+                }
+                KeyboardStrip.keep = login
+                webView.useOwnKeyboardClass(!login)
+            }
+        }
         progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] webView, _ in
             Task { @MainActor in
                 self?.model.progress = webView.estimatedProgress
             }
         }
+    }
+
+    /// Instagram's pages for signing in, signing up and proving who you are.
+    static func isLoginPage(_ url: URL?) -> Bool {
+        guard let url, url.host?.hasSuffix("instagram.com") == true else { return false }
+        let pages = ["/accounts/login", "/accounts/emailsignup", "/accounts/signup", "/accounts/password/reset",
+                     "/accounts/two_factor", "/accounts/suspended", "/challenge"]
+        return pages.contains { url.path.hasPrefix($0) }
     }
 
     /// True when Instagram's login cookie is present.
@@ -210,6 +234,12 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             let far = CGFloat(body["distance"] as? Double ?? 0) >= WebCoordinator.pullFinger && !(model.webView?.isLoading ?? false)
             model.pull.set(0, live: false)
             if far { reloadAfterPull() }
+        case "loginInfo":
+            #if DEBUG
+            PerfLog.write("LOGIN \(body["text"] as? String ?? "")")
+            #endif
+        case "postSeen":
+            if let id = body["id"] as? String { UsageTracker.shared.notePostSeen(id) }
         case "blockedReel":
             model.showToast("Reels from friends are switched off. Change it under the gear.")
         case "colors":

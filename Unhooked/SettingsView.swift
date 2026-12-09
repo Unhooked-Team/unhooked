@@ -167,10 +167,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    // On also when the limit screen turned it on until midnight. Off switches both off.
                     Toggle(isOn: Binding(
-                        get: { store.messagesOnly },
+                        get: { store.messagesOnly || store.messagesOnlyToday },
                         set: { newValue in
                             store.messagesOnly = newValue
+                            if !newValue { store.messagesOnlyToday = false }
                             model.settingsEdits += 1
                         }
                     )) {
@@ -180,10 +182,9 @@ struct SettingsView: View {
                         }
                     }
                     if store.messagesOnlyToday, !store.messagesOnly {
-                        Button("Messages only until midnight. Undo") {
-                            store.messagesOnlyToday = false
-                            model.settingsEdits += 1
-                        }
+                        Text("Turned on until midnight, when today's limit was reached.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     SettingsLink(title: "Time limits", symbol: "hourglass", color: .orange, value: limitsSummary) {
                         LimitSettings(model: model)
@@ -191,7 +192,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Focus")
                 } footer: {
-                    Text("Messages only opens Unhooked on your messages and closes the feed and search. Today so far: \(UsageTracker.shared.todayText.lowercased()).")
+                    Text("Messages only opens Unhooked on your messages and closes the feed and search.")
                 }
 
                 Section {
@@ -203,17 +204,41 @@ struct SettingsView: View {
                         LabView(model: model)
                     }
                 } header: {
-                    Text("Other")
+                    Text("App")
                 }
 
                 Section {
+                    SettingsLink(title: "Help", symbol: "questionmark", color: .blue, value: "") {
+                        HelpList()
+                    }
+                    SettingsLink(title: "How your data stays safe", symbol: "lock.shield.fill", color: .green, value: "") {
+                        DataSafetyView()
+                    }
                     SettingsLink(title: "About Unhooked", symbol: "info", color: .gray, value: AppInfo.version) {
                         AboutView()
                     }
                 }
 
+                // On its own, lightly tinted, so it is easy to spot.
+                Section {
+                    NavigationLink {
+                        SupportView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsIcon(symbol: "heart.fill", color: .pink)
+                            Text("Support Unhooked")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.pink)
+                        }
+                    }
+                    .listRowBackground(Color.pink.opacity(0.13))
+                }
+
                 Section {
                     Button("Show the intro again") {
+                        // When the intro ends, Settings comes back (and from there, Help if
+                        // Settings was opened from Help).
+                        model.afterIntro = .settings
                         dismiss()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                             model.showIntro = true
@@ -265,10 +290,13 @@ struct SettingsView: View {
         }
     }
 
+    /// Everything that is on, in short: "Timer · 30 min a day · Break 20 min".
     private var limitsSummary: String {
-        if store.dailyLimit > 0 { return "\(store.dailyLimit) min a day" }
-        if store.breakEvery > 0 { return "Break every \(store.breakEvery) min" }
-        return "Off"
+        var parts: [String] = []
+        if store.showUsageBar { parts.append("Timer") }
+        if store.dailyLimit > 0 { parts.append("\(MinutesField.text(store.dailyLimit)) a day") }
+        if store.breakEvery > 0 { parts.append("Break \(MinutesField.text(store.breakEvery))") }
+        return parts.isEmpty ? "Off" : parts.joined(separator: " \u{00B7} ")
     }
 
     private var lookSummary: String {
@@ -319,32 +347,30 @@ struct LimitSettings: View {
         Form {
             Section {
                 LabeledContent("Today so far", value: UsageTracker.shared.todayText)
+                LabeledContent("Posts seen today", value: "\(UsageTracker.shared.postsToday)")
             }
+            UsageBarSettings(model: model, header: "At the top of the screen")
             Section {
-                Picker("Daily limit", selection: Binding(
+                MinutesField(title: "Daily limit", presets: [15, 30, 45, 60, 90, 120], minutes: Binding(
                     get: { store.dailyLimit },
                     set: { newValue in
                         store.dailyLimit = newValue
                         model.objectWillChange.send()
                     }
-                )) {
-                    Text("Off").tag(0)
-                    ForEach([15, 30, 45, 60, 90, 120], id: \.self) { Text("\($0) min").tag($0) }
-                }
+                ))
             } footer: {
                 Text("When the time is up, you choose between messages only for the rest of the day and five more minutes. Calls and messages-only time are never cut off.")
             }
             Section {
-                Picker("Break reminder", selection: Binding(
-                    get: { store.breakEvery },
-                    set: { newValue in
-                        store.breakEvery = newValue
-                        model.objectWillChange.send()
-                    }
-                )) {
-                    Text("Off").tag(0)
-                    ForEach([10, 15, 20, 30], id: \.self) { Text("Every \($0) min").tag($0) }
-                }
+                MinutesField(title: "Break reminder", presets: [10, 15, 20, 30],
+                             label: { "Every \(MinutesField.text($0))" },
+                             minutes: Binding(
+                                get: { store.breakEvery },
+                                set: { newValue in
+                                    store.breakEvery = newValue
+                                    model.objectWillChange.send()
+                                }
+                             ))
             } footer: {
                 Text("A line at the top of the screen after that long in one go.")
             }

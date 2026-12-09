@@ -129,14 +129,33 @@ struct ContentView: View {
             if scenePhase == .active { model.watchPage() }
             #endif
         }
-        .sheet(isPresented: $model.showSettings, onDismiss: { model.applyRulesIfEdited(); model.checkLimits() }) {
+        .sheet(isPresented: $model.showSettings, onDismiss: {
+            model.applyRulesIfEdited(); model.checkLimits()
+            // Unless Settings is making way for the intro, go back to where it was opened from.
+            if model.afterIntro != .settings { model.returnAfter(&model.afterSettings) }
+        }) {
             SettingsView(model: model)
         }
-        .fullScreenCover(isPresented: $model.showIntro, onDismiss: { model.applyRulesIfEdited() }) {
+        .fullScreenCover(isPresented: $model.showIntro, onDismiss: {
+            model.applyRulesIfEdited()
+            model.returnAfter(&model.afterIntro)
+        }) {
             IntroView(model: model)
+        }
+        .sheet(isPresented: $model.showHelp) {
+            HelpSheet(openSettings: {
+                model.afterSettings = .help
+                model.showHelp = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { model.showSettings = true }
+            }, showIntro: {
+                model.afterIntro = .help
+                model.showHelp = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { model.showIntro = true }
+            })
         }
         // Reserve space above the page so the return control never covers a navigation button.
         .safeAreaInset(edge: .top, spacing: 0) {
+          VStack(spacing: 0) {
             if model.popup != nil && model.callHidden {
                 Button { model.callHidden = false } label: {
                     HStack(spacing: 10) {
@@ -158,6 +177,17 @@ struct ContentView: View {
                 .accessibilityValue(model.callPeer.displayName)
                 .transition(.opacity)
             }
+            // On Instagram's login pages: the way to Help, above the page so it covers nothing.
+            if model.onLoginPage && model.failure == nil {
+                LoginHelpBar(background: model.topColor ?? model.pageColor) { model.showHelp = true }
+                    .background(Color(uiColor: model.topColor ?? model.pageColor))
+            }
+            // Today's time and posts seen. Not on the login pages, where nothing has been seen yet.
+            if RuleStore.shared.showUsageBar && !model.onLoginPage && model.failure == nil && !RuleStore.shared.bareMode {
+                UsageBar(flashAfter: RuleStore.shared.usageFlashAfter, background: model.topColor ?? model.pageColor) { model.showSettings = true }
+                    .background(Color(uiColor: model.topColor ?? model.pageColor))
+            }
+          }
         }
         .overlay {
             if let popup = model.popup {
@@ -172,10 +202,10 @@ struct ContentView: View {
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: model.callHidden)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.popup != nil)
-        .onAppear { UsageTracker.shared.start() }
+        .onAppear { if !model.onLoginPage { UsageTracker.shared.start() } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                UsageTracker.shared.start()
+                if !model.onLoginPage { UsageTracker.shared.start() }
                 model.checkLimits()
             } else {
                 UsageTracker.shared.stop()
@@ -204,6 +234,7 @@ struct ContentView: View {
             }
 
             PullIndicator(state: model.pull)
+
 
             if let failure = model.failure {
                 OfflineView(message: failure) {

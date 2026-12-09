@@ -8,6 +8,24 @@ struct LabView: View {
     var body: some View {
         Form {
             Section {
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 34))
+                        .foregroundStyle(.yellow)
+                    Text("Experimental")
+                        .font(.headline)
+                    Text("Everything in the Lab is still being tried out. It may be slow, buggy or change without warning. If something breaks, switch it off again.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .listRowBackground(Color.yellow.opacity(0.14))
+                .accessibilityElement(children: .combine)
+            }
+
+            Section {
                 Toggle("Calls", isOn: Binding(
                     get: { store.callsBeta },
                     set: { newValue in
@@ -33,13 +51,21 @@ struct LabView: View {
 
             Section {
                 Toggle("Smooth swipe back", isOn: toggle(\.smoothSwipe))
-                Toggle("iPhone's own swipe back", isOn: toggle(\.systemSwipe))
-                    .disabled(!store.smoothSwipe)
-                Toggle("Unhooked's own bottom bar", isOn: toggle(\.ownBar))
             } header: {
                 Text("Experiments")
             } footer: {
-                Text("When you swipe back, Unhooked shows its own picture of the previous page and holds it until Instagram has finished drawing, so the old page never flashes. If swiping back ever feels wrong, switch this off to get the standard iPhone gesture.\n\nWith iPhone's own swipe back the iPhone itself slides the page off, as it does in other apps: the page moves like a card and the iPhone decides when a swipe counts. Unhooked still shows its picture of the previous page underneath. The page starts afresh when you change this.\n\nUnhooked's own bottom bar answers a tap at once and is also there in the messages list. Switch it off to get Instagram's bar back, with the gear in the old Reels slot.")
+                Text("When you swipe back, Unhooked shows its own picture of the previous page and holds it until Instagram has finished drawing, so the old page never flashes. If swiping back ever feels wrong, switch this off to get the standard iPhone gesture.")
+            }
+            Section {
+                Toggle("iPhone's own swipe back", isOn: toggle(\.systemSwipe))
+                    .disabled(!store.smoothSwipe)
+            } footer: {
+                Text("The iPhone itself slides the page off, as it does in other apps: the page moves like a card and the iPhone decides when a swipe counts. Unhooked still shows its picture of the previous page underneath. The page starts afresh when you change this.")
+            }
+            Section {
+                Toggle("Unhooked's own bottom bar", isOn: toggle(\.ownBar))
+            } footer: {
+                Text("Answers a tap at once and is also there in the messages list. Switch it off to get Instagram's bar back, with the gear in the old Reels slot.")
             }
 
             Section {
@@ -61,11 +87,15 @@ struct LabView: View {
 
             Section {
                 Toggle("Bare mode", isOn: toggle(\.bareMode))
-                Toggle("Scroll readout", isOn: toggle(\.scrollReadout))
             } header: {
                 Text("Testing")
             } footer: {
-                Text("Bare mode loads Instagram with none of Unhooked's changes, Reels included. It is only for checking whether a glitch comes from Unhooked or from Instagram's site. A gear floats bottom right to get back here.\n\nScroll readout puts a few lines of small text in the top left corner that show what the scrolling is doing. If the page ever refuses to scroll, take a screenshot while it is stuck.")
+                Text("Loads Instagram with none of Unhooked's changes, Reels included. Only for checking whether a glitch comes from Unhooked or from Instagram's site. A gear floats bottom right to get back here.")
+            }
+            Section {
+                Toggle("Scroll readout", isOn: toggle(\.scrollReadout))
+            } footer: {
+                Text("A few lines of small text in the top left corner that show what the scrolling is doing. If the page ever refuses to scroll, take a screenshot while it is stuck.")
             }
         }
         .navigationTitle("Lab")
@@ -147,8 +177,13 @@ struct AboutView: View {
                          text: "No server of its own, no ads, no tracking.")
                 AboutRow(symbol: "iphone", title: "Kept on this iPhone",
                          text: "Your settings and the time counter stay here.")
+                NavigationLink {
+                    DataSafetyView()
+                } label: {
+                    Label("How your data stays safe", systemImage: "lock.shield.fill")
+                }
                 if let url = URL(string: AppInfo.privacyPolicy), !AppInfo.privacyPolicy.isEmpty {
-                    Link(destination: url) { Text("Privacy and support") }
+                    Link(destination: url) { Label("Privacy policy", systemImage: "doc.text") }
                 }
             } header: {
                 Text("Privacy")
@@ -169,7 +204,7 @@ struct AboutView: View {
                         Link(destination: url) { Label("Send a suggestion or report a bug", systemImage: "envelope") }
                     }
                     if let url = URL(string: AppInfo.website), !AppInfo.website.isEmpty {
-                        Link(destination: url) { Label("Website and source code", systemImage: "globe") }
+                        Link(destination: url) { Label("Website", systemImage: "globe") }
                         ShareLink(item: url) { Label("Share Unhooked", systemImage: "square.and.arrow.up") }
                     }
                     if !AppInfo.appStoreID.isEmpty,
@@ -178,7 +213,22 @@ struct AboutView: View {
                     }
                 } header: {
                     Text("Contact")
+                } footer: {
+                    Text("For a bug, screenshots or a screen recording help the most. The more detail the better: what you tapped, what you expected, and what happened instead.")
                 }
+            }
+
+            Section {
+                NavigationLink {
+                    SupportView()
+                } label: {
+                    Label("Support Unhooked", systemImage: "heart.fill")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.pink)
+                }
+                .listRowBackground(Color.pink.opacity(0.13))
+            } footer: {
+                Text("Unhooked is free for everyone and always will be.")
             }
 
             Section {
@@ -201,7 +251,10 @@ struct AboutView: View {
         var parts = URLComponents()
         parts.scheme = "mailto"
         parts.path = AppInfo.feedbackEmail
-        parts.queryItems = [URLQueryItem(name: "subject", value: "Unhooked \(AppInfo.version)")]
+        parts.queryItems = [
+            URLQueryItem(name: "subject", value: "Unhooked \(AppInfo.version)"),
+            URLQueryItem(name: "body", value: "What happened (or your idea):\n\n\nWhat you expected:\n\n\nScreenshots or a screen recording help a lot, add them if you can.\n\nUnhooked \(AppInfo.version), iOS \(UIDevice.current.systemVersion)\n"),
+        ]
         return parts.url
     }
 }

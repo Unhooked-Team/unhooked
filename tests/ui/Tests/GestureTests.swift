@@ -796,7 +796,11 @@ final class GestureTests: XCTestCase {
         launch("settings", page: "plain.html", path: "/", extra: ["-openSettings", "YES"], wait: 3)
         shot("settings-0-main")
         func open(_ name: String, picture: String) {
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            // Rows further down the list (About, under Help) need a scroll first.
+            var tries = 0
+            while !row.isHittable && tries < 4 { app.swipeUp(); tries += 1 }
+            row.tap()
             sleep(1)
             shot(picture)
         }
@@ -839,6 +843,17 @@ final class GestureTests: XCTestCase {
         DebugMark.path = "\(out)/focus-break.log"
         DebugMark.write("break line shown=\(notice.waitForExistence(timeout: 25))")
         shot("focus-2-break")
+    }
+
+    /// "5 more minutes" on the limit screen: the screen goes and the time line grows an orange "left" part.
+    func testExtraTime() {
+        launch("extra", page: "plain.html", path: "/", extra: ["-extra.dailyLimit", "15", "-debugUsage", "1000", "-resetExtra", "YES", "-extra.usageFlash", "15"], wait: 2)
+        let more = app.buttons["5 more minutes"].firstMatch
+        _ = more.waitForExistence(timeout: 25)
+        sleep(1)
+        more.tap()
+        sleep(4)
+        shot("extra-after")
     }
 
     /// Messages only, on the real site: the app opens on the messages list, the bar has no Home and no Search,
