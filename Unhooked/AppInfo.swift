@@ -31,7 +31,7 @@ enum AppInfo {
 
     /// What changed, newest first. Shown in Settings > About.
     static let changes: [(version: String, lines: [String])] = [
-        ("0.1", [
+        ("1.0", [
             "Instagram without Reels: no Reels tab, no Reels feed, no Reels on profiles.",
             "Switches for suggested posts, ads, feed videos, stories, like counts, Explore and more.",
             "Reels sent in messages: play only the one sent, or none.",

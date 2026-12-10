@@ -12,8 +12,8 @@ struct BlockToggles: View {
         ("around", "Hide around Instagram"),
     ]
 
-    /// Which sections to show. nil: all of them (the intro). A screen of its own for one section
-    /// names it here and leaves the heading off, since the screen's title says it already.
+    /// Which sections to show. nil: all of them (the intro). Screens of their own for one section keep
+    /// the heading too ("Hide in your feed"): it says that a switch that is on hides (W, 10 Dec 2026).
     var only: [String]? = nil
     var headings = true
 
@@ -38,7 +38,7 @@ struct BlockToggles: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(block.title)
                                 if let detail = block.detail {
-                                    Text(block.locked == true ? detail + " Always on." : detail)
+                                    Text(block.locked == true ? detail + " Always hidden." : detail)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -152,7 +152,7 @@ struct SettingsView: View {
                     SettingsLink(title: "Feed", symbol: "rectangle.stack.fill", color: .blue,
                                  value: BlockToggles.summary(of: "feed")) {
                         HideSettings(model: model, group: "feed", title: "Feed",
-                                     note: "What is left out of your feed. Changes apply when you close Settings.")
+                                     note: "A switch that is on hides that part. Changes apply when you close Settings.")
                     }
                     SettingsLink(title: "Reels", symbol: "play.rectangle.fill", color: .pink, value: reelsSummary) {
                         ReelsSettings(model: model)
@@ -160,7 +160,7 @@ struct SettingsView: View {
                     SettingsLink(title: "Around Instagram", symbol: "square.grid.2x2.fill", color: .purple,
                                  value: BlockToggles.summary(of: "around")) {
                         HideSettings(model: model, group: "around", title: "Around Instagram",
-                                     note: "Search, profiles and the banners Instagram puts on its pages.")
+                                     note: "Search, profiles and the banners Instagram puts on its pages. A switch that is on hides that part.")
                     }
                 } header: {
                     Text("What Instagram shows")
@@ -314,7 +314,7 @@ struct HideSettings: View {
 
     var body: some View {
         Form {
-            BlockToggles(model: model, only: [group], headings: false)
+            BlockToggles(model: model, only: [group])
             Section {
             } footer: {
                 Text(note)
@@ -331,7 +331,7 @@ struct ReelsSettings: View {
 
     var body: some View {
         Form {
-            BlockToggles(model: model, only: ["always"], headings: false)
+            BlockToggles(model: model, only: ["always"])
             ChoicePickers(model: model)
         }
         .navigationTitle("Reels")
