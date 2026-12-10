@@ -12,6 +12,9 @@ var wrap = new URLSearchParams(location.search).has('wrap');
 // "pill": the message box built like Instagram's (row with 16 px padding > outline > filled inside > box).
 var pill = new URLSearchParams(location.search).has('pill');
 var replyTrial = new URLSearchParams(location.search).has('replies');
+// "voice": a mic button in the box. Like Instagram after a voice message, the box's inside is swapped for
+// a recording strip, then for a brand-new inside (new elements, same row and outline).
+var voice = new URLSearchParams(location.search).has('voice');
 var LIST='<h1>MESSAGES LIST<input id="find" placeholder="Search" style="font-size:16px;width:150px"></h1><div id="list"><div class="row" onclick="openChat()">Chat 1</div><div class="row" onclick="openChat()">Chat 2</div><div class="row" onclick="openChat()">Chat 3</div><div class="row" onclick="openChat()">Chat 4</div><div class="row" onclick="openChat()">Chat 5</div><div class="row" onclick="openChat()">Chat 6</div><div class="row" onclick="openChat()">Chat 7</div><div class="row" onclick="openChat()">Chat 8</div><div class="row" onclick="openChat()">Chat 9</div><div class="row" onclick="openChat()">Chat 10</div><div class="row" onclick="openChat()">Chat 11</div><div class="row" onclick="openChat()">Chat 12</div><div class="row" onclick="openChat()">Chat 13</div><div class="row" onclick="openChat()">Chat 14</div><div class="row" onclick="openChat()">Chat 15</div><div class="row" onclick="openChat()">Chat 16</div><div class="row" onclick="openChat()">Chat 17</div><div class="row" onclick="openChat()">Chat 18</div><div class="row" onclick="openChat()">Chat 19</div><div class="row" onclick="openChat()">Chat 20</div><div class="row" onclick="openChat()">Chat 21</div><div class="row" onclick="openChat()">Chat 22</div><div class="row" onclick="openChat()">Chat 23</div><div class="row" onclick="openChat()">Chat 24</div><div class="row" onclick="openChat()">Chat 25</div><div class="row" onclick="openChat()">Chat 26</div><div class="row" onclick="openChat()">Chat 27</div><div class="row" onclick="openChat()">Chat 28</div><div class="row" onclick="openChat()">Chat 29</div><div class="row" onclick="openChat()">Chat 30</div></div><div id="end">END OF LIST PAGE</div>';
 var CHAT='<h1>CHAT<span role="button"><svg aria-label="Conversation information" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg></span></h1><div id="list"><div class="msg">Message 1</div><div class="msg">Message 2</div><div class="msg">Message 3</div><div class="msg">Message 4</div><div class="msg">Message 5</div><div class="msg">Message 6</div><div class="msg">Message 7</div><div class="msg">Message 8</div><div class="msg">Message 9</div><div class="msg">Message 10</div><div class="msg">Message 11</div><div class="msg">Message 12</div><div class="msg">Message 13</div><div class="msg">Message 14</div><div class="msg">Message 15</div><div class="msg">Message 16</div><div class="msg">Message 17</div><div class="msg">Message 18</div><div class="msg">Message 19</div><div class="msg">Message 20</div><div class="msg">Message 21</div><div class="msg">Message 22</div><div class="msg">Message 23</div><div class="msg">Message 24</div><div class="msg">Message 25</div><div class="msg">Message 26</div><div class="msg">Message 27</div><div class="msg">Message 28</div><div class="msg">Message 29</div><div class="msg">Message 30</div><div class="msg">Message 31</div><div class="msg">Message 32</div><div class="msg">Message 33</div><div class="msg">Message 34</div><div class="msg">Message 35</div><div class="msg">Message 36</div><div class="msg">Message 37</div><div class="msg">Message 38</div><div class="msg">Message 39</div><div class="msg">Message 40</div></div><div id="bar"><div id="box" contenteditable="true" role="textbox" aria-label="Message"></div><span>Send</span></div><div id="end">END OF CHAT PAGE</div>';
 function draw(){
@@ -69,10 +72,29 @@ function draw(){
       var names=document.createElement('div'); names.style.cssText='flex:1;min-width:0;line-height:1.2';
       names.innerHTML='<div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A rather long display name here</div><div style="font-size:12px;color:#888">some.username_123</div>';
       h.append(back,pic,names,info);
+      if(voice){
+        var mic=document.createElement('span'); mic.setAttribute('role','button'); mic.setAttribute('aria-label','Voice message'); mic.textContent='Mic';
+        fill.append(mic);
+        mic.addEventListener('touchend',function(e){
+          e.preventDefault();
+          var strip=document.createElement('div'); strip.style.cssText='flex:1;min-height:44px;background:#4a5df9;border-radius:22px';
+          fill.remove(); edge.append(strip); say('voice recording');
+          setTimeout(function(){
+            strip.remove();
+            var nf=document.createElement('div'); nf.style.cssText=fill.getAttribute('style').replace(/padding-left[^;]*;?/,'');
+            ['data-unhooked-pill','data-unhooked-cam-room'].forEach(function(k){ nf.removeAttribute(k); });
+            nf.style.background='#fff';
+            var nb=document.createElement('div'); nb.setAttribute('contenteditable','true'); nb.setAttribute('role','textbox'); nb.setAttribute('aria-label','Message');
+            nb.style.cssText='border:0;flex:1;min-height:18px;padding:0';
+            var ns=document.createElement('span'); ns.textContent='Send';
+            nf.append(nb,ns); edge.append(nf); fill=nf; say('voice sent, new box');
+          },900);
+        },{passive:false});
+      }
       var lastGap='';
       setInterval(function(){
         var r=edge.getBoundingClientRect();
-        var g='pill gap='+Math.round(innerHeight-r.bottom)+' fill='+getComputedStyle(fill).backgroundColor+' edge='+getComputedStyle(edge).borderTopColor;
+        var g='pill gap='+Math.round(innerHeight-r.bottom)+' fill='+getComputedStyle(fill).backgroundColor+' edge='+getComputedStyle(edge).borderTopColor+(voice?' room='+getComputedStyle(fill).paddingLeft:'');
         if(g!==lastGap){ lastGap=g; say(g); }
       },100);
     }

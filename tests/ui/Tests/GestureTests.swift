@@ -575,6 +575,30 @@ final class GestureTests: XCTestCase {
         shot("\(name)-5-after-quick")
     }
 
+    /// After a voice message Instagram builds a new inside for the box in the same row. It must get the
+    /// filled pill and the camera's room back by itself, without reopening the chat (W's phone, 10 Dec 2026).
+    func testComposerAfterVoice() {
+        let name = "composer-voice"
+        launch(name, page: "dm.html", path: "/direct/inbox/?reverse=1&wrap=1&pill=1&voice=1",
+               extra: ["-testHistory", "YES", "-softKeyboard", "YES"])
+        guard openFixtureChat() != nil else { return }
+        let log = URL(fileURLWithPath: "\(out)/\(name).log")
+        usleep(800_000)
+        shot("\(name)-1-before")
+        let mic = app.webViews.buttons["Voice message"].firstMatch
+        XCTAssertTrue(mic.waitForExistence(timeout: 3))
+        mic.tap()
+        usleep(2_200_000)
+        shot("\(name)-2-after")
+        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        XCTAssertTrue(text.contains("voice sent, new box"), "The page swapped the box")
+        let after = text.components(separatedBy: "voice sent, new box").last ?? ""
+        let last = after.components(separatedBy: "pill gap=").last ?? ""
+        XCTAssertTrue(last.contains("fill=rgb(239, 239, 239)"), "The new box is the filled pill again")
+        XCTAssertTrue(last.contains("room=46px"), "The new box has the camera's room again")
+        XCTAssertTrue(app.webViews.buttons["Camera"].firstMatch.exists, "The camera button is still there")
+    }
+
     /// After a message is sent (the page empties the box by script), the keyboard should start the
     /// next one with a capital letter again, as it does in any app. The pictures show the shift key.
     func testCapitalAfterSend() {

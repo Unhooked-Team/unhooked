@@ -713,9 +713,16 @@ enum GuardScript {
       // The message box in a chat: its filled inside, its outline, and the full-width row around it
       // (the one that gets the room below it). Found from the box being typed in, by shape only.
       var composer = null, composerEdge = null, composerFill = null, camera = null;
+      // Is the box on screen the one that was styled? After a voice message Instagram builds a new
+      // inside in the same row, and it showed Instagram's own plain box until the chat was reopened
+      // (W's phone, 10 Dec 2026). So the inside counts too, not only the row.
+      function composerStyled() {
+        return !!(composer && composer.isConnected && composer.getBoundingClientRect().height > 0 &&
+          composerFill && composerFill.isConnected && composerEdge && composerEdge.isConnected);
+      }
       function markComposer() {
         if (!isChat(location.pathname)) return;
-        if (composer && composer.isConnected && composer.getBoundingClientRect().height > 0) { placeCamera(); return; }
+        if (composerStyled()) { placeCamera(); return; }
         var editor = document.querySelector('[contenteditable="true"][role="textbox"]');
         if (!editor) return;
         var fill = null, edge = null, row = null;
@@ -748,7 +755,8 @@ enum GuardScript {
         }
         composerEdge = edge;
         composerFill = fill;
-        row.__unhookedBase = parseFloat(getComputedStyle(row).paddingBottom) || 0;
+        // The row's own room below the box, read once: once marked, the lift above is part of its padding.
+        if (row.__unhookedBase === undefined) row.__unhookedBase = parseFloat(getComputedStyle(row).paddingBottom) || 0;
         row.setAttribute('data-unhooked-composer', '');
         composer = row;
         placeCamera();
@@ -764,7 +772,8 @@ enum GuardScript {
       }
       function placeCamera() {
         if (!composerEdge || !composerEdge.isConnected || !composerFill) return;
-        if (camera && camera.parentElement === composerEdge) return;
+        // The room goes on the inside every time: a new inside (after a voice message) needs it too.
+        if (camera && camera.parentElement === composerEdge) { composerFill.setAttribute('data-unhooked-cam-room', ''); return; }
         if (!camera) {
           camera = document.createElement('div');
           camera.setAttribute('role', 'button');
@@ -977,7 +986,7 @@ enum GuardScript {
         var barLinks = "a[href='/direct/inbox/'],a[href='/explore/']";
         var chats = inChats();
         // Before the chat is first drawn (an observer runs before the screen is), so the box never jumps.
-        if (!(composer && composer.isConnected) || (camera && !camera.isConnected)) markComposer();
+        if (!composerStyled() || (camera && !camera.isConnected)) markComposer();
         if (!(headerBack && headerBack.isConnected)) markHeader();
         if (callOn && !(callEl && callEl.isConnected) && isChat(location.pathname)) placeCall();
         for (var r = 0; r < records.length; r++) {
