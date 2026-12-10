@@ -12,9 +12,9 @@ enum AppInfo {
     /// The privacy policy and the support page. The App Store asks for both.
     static let privacyPolicy = "https://unhooked-team.github.io/privacy/"
     static let support = "https://unhooked-team.github.io/support/"
-    /// The source code on GitHub. Empty while the code repo is private: the "code is open" and
-    /// "Star it on GitHub" links stay hidden until this is filled in.
-    static let sourceCode = ""
+    /// The source code on GitHub (public since 10 Dec 2026). Empty hides the "code is open" and
+    /// "Star it on GitHub" links.
+    static let sourceCode = "https://github.com/Unhooked-Team/unhooked"
 
     /// Where to support Unhooked on the web (a donation page). Empty: the button says "Coming soon".
     static let supportURL = ""

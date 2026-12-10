@@ -57,7 +57,7 @@
       "id": "ads",
       "title": "Ads",
       "detail": "Sponsored posts in your feed.",
-      "default": false,
+      "default": true,
       "hideArticlesWithText": [
         "Ad"
       ],

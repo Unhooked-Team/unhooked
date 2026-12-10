@@ -130,7 +130,8 @@ check('unmarked on search results', r.attrs['data-unhooked-page'] === '');
 
 // 12. settings: defaults, toggles, gear
 r = run('/');
-check('ads are left alone by default', !JSON.stringify(resolve()).includes('"Ad"') && !resolve().dropFeedItems.includes('ad'));
+check('ads are hidden by default (W, 10 Dec 2026)', JSON.stringify(resolve()).includes('"Ad"') && resolve().dropFeedItems.includes('ad'));
+check('ads come back when switched off', !JSON.stringify(resolve({ ads: false })).includes('"Ad"') && !resolve({ ads: false }).dropFeedItems.includes('ad'));
 check('no feed post is ever hidden with CSS (it made the feed jump)', !/(^|\n)article[^\n]*display: none/.test(run('/', { ads: true, feedVideos: true, stories: true, counts: true }).styles[0].replace(/article section span\[role='button'\][^\n]*/g, '')));
 check('ads hidden when switched on', resolve({ ads: true }).hideArticlesWithText.includes('Ad'));
 check('reels cannot be switched off', resolve({ reels: false }).blockPaths.length === 2);
@@ -165,7 +166,7 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   const parse = (r, text) => vm.runInContext('JSON.parse(' + JSON.stringify(text) + ')', r.ctx);
   const kinds = v => v.data[KEY].edges.map(e => e.node.media ? 'post' : e.node.ad ? 'ad' : 'suggested').join(',');
 
-  r = run('/');
+  r = run('/', { ads: false });
   let v = parse(r, page([post, suggested, ad, suggested, reel]));
   check('suggested posts are removed from the feed data, the rest stays in order', kinds(v) === 'post,ad,post');
   check('other data passes through untouched', JSON.stringify(parse(r, '{"a":[1,2,{"b":null}]}')) === '{"a":[1,2,{"b":null}]}');
@@ -195,7 +196,7 @@ check('gear is drawn in the old Reels slot', r.styles[0].includes("a[data-unhook
   check('video posts are removed when switched on', kinds(parse(r, page([post, reel, post]))) === 'post,post');
   const album = kids => ({ media: { product_type: 'carousel_container', media_type: 8, carousel_media: kids.map(t => ({ media_type: t })) }, ad: null, explore_story: null });
   check('a set of photos stays, a set with a video in it goes', parse(r, page([album([1, 1, 1]), album([1, 2, 1]), post])).data[KEY].edges.length === 2);
-  r = run('/', { suggested: false });
+  r = run('/', { suggested: false, ads: false });
   check('with nothing to remove, JSON.parse is left alone', r.ctx.window.__unhookedFeed === undefined && kinds(parse(r, page([post, suggested, ad]))) === 'post,suggested,ad');
 
   // the first page comes nested deep inside the web page

@@ -148,3 +148,38 @@ def icon(size):
 def clock(d, cx, cy, r, col):
     for k in range(2): d.arc((cx - r - k * 6, cy - r + k * 4, cx + r + k * 4, cy + r - k * 3), 0, 360, fill=col, width=7)
     d.line([(cx, cy), (cx, cy - r * 0.65)], fill=col, width=9); d.line([(cx, cy), (cx + r * 0.5, cy + r * 0.2)], fill=col, width=9)
+
+
+def soft_shadow(canvas, img, xy, roll=0):
+    """Two shadows like a real card lifting off: a wide faint one and a tight darker one, plus a hairline edge."""
+    if roll: img = img.rotate(roll, resample=Image.BICUBIC, expand=True)
+    a = img.getchannel('A'); P = 220
+    big = Image.new('L', (img.width + 2 * P, img.height + 2 * P), 0); big.paste(a, (P, P))
+    for blur, op, dy in ((70, 0.18, 46), (22, 0.20, 12), (6, 0.10, 3)):
+        s = big.filter(ImageFilter.GaussianBlur(blur)).point(lambda v, op=op: int(v * op))
+        lay = Image.new('RGBA', big.size, (10, 25, 60, 255)); lay.putalpha(s)
+        canvas.alpha_composite(lay, (int(xy[0]) - P, int(xy[1]) + dy - P))
+    edge = a.filter(ImageFilter.MaxFilter(3)).point(lambda v: int(v * 0.12))
+    e = Image.new('RGBA', img.size, (0, 0, 0, 255)); e.putalpha(edge); canvas.alpha_composite(e, (int(xy[0]), int(xy[1])))
+    canvas.alpha_composite(img, (int(xy[0]), int(xy[1])))
+
+
+def reels_icon(d, cx, cy, s, col, w):
+    """A generic 'short video' glyph: rounded square, a bar across the top, a play triangle."""
+    d.rounded_rectangle((cx - s, cy - s, cx + s, cy + s), radius=s * 0.42, outline=col, width=w)
+    d.line([(cx - s, cy - s * 0.45), (cx + s, cy - s * 0.45)], fill=col, width=w)
+    d.polygon([(cx - s * 0.28, cy - s * 0.12), (cx - s * 0.28, cy + s * 0.58), (cx + s * 0.38, cy + s * 0.23)], fill=col)
+
+
+def tight_card(scr, box, scale, radius=None):
+    """Cut only the white row(s) inside box, round it like the real row, so no grey background comes along."""
+    region = scr.crop(box).convert('RGB')
+    a = np.array(region).min(axis=2) >= 250
+    ys, xs = np.where(a)
+    x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+    c = region.crop((x0, y0, x1 + 1, y1 + 1))
+    c = c.resize((round(c.width * scale), round(c.height * scale)), Image.LANCZOS).convert('RGBA')
+    r = c.height // 2 if radius is None else round(radius * scale)
+    m = Image.new('L', (c.width * 4, c.height * 4), 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, c.width * 4 - 1, c.height * 4 - 1), radius=r * 4, fill=255)
+    c.putalpha(m.resize(c.size, Image.LANCZOS)); return c
