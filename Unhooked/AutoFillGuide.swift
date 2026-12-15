@@ -13,6 +13,7 @@ struct AutoFillGuideView: View {
                     .frame(width: 64, height: 64)
                     .background(Color.blue.opacity(0.15), in: Circle())
                     .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
                 Text("Log in faster with AutoFill")
                     .font(.title2.weight(.bold))
                     .multilineTextAlignment(.center)
@@ -76,6 +77,7 @@ private struct UsernameBoxPicture: View {
                 .font(.system(size: 26))
                 .foregroundStyle(.blue)
                 .offset(x: -18, y: 14)
+                .accessibilityHidden(true)
         }
     }
 
@@ -97,7 +99,7 @@ private struct PasswordsPicture: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 6) {
-                Image(systemName: "key.fill")
+                Image(systemName: "key.fill").accessibilityHidden(true)
                 Text("Passwords")
             }
             .font(.subheadline.weight(.semibold))
@@ -131,6 +133,7 @@ private struct PickLoginPicture: View {
             Image(systemName: "person.crop.circle.fill")
                 .font(.system(size: 30))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("instagram.com").font(.subheadline.weight(.semibold))
                 Text("your username").font(.caption).foregroundStyle(.secondary)
@@ -139,6 +142,7 @@ private struct PickLoginPicture: View {
             Image(systemName: "faceid")
                 .font(.system(size: 26))
                 .foregroundStyle(.blue)
+                .accessibilityHidden(true)
         }
         .padding(12)
         .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))

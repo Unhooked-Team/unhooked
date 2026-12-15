@@ -7,6 +7,9 @@ struct UsageBar: View {
     /// The colour behind the line (the page's top edge). The text is light on a dark page, dark on a light one.
     let background: UIColor
     let open: () -> Void
+    /// Grow with the iPhone's text size. At the standard size they are exactly 14 and 30.
+    @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 30
 
     private var darkBackground: Bool {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -51,7 +54,7 @@ struct UsageBar: View {
                                 removal: .opacity))
                     }
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: textSize, weight: .semibold))
                 .foregroundStyle(over ? Color.white : (darkBackground ? Color.white : Color.black).opacity(0.72))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
@@ -65,10 +68,11 @@ struct UsageBar: View {
                 // movement. The numbers themselves change in place, without fading into each other.
                 .animation(.spring(response: 0.45, dampingFraction: 0.82), value: showsExtra)
                 .frame(maxWidth: .infinity)
-                .frame(height: 30)
+                .frame(height: lineHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .accessibilityLabel("Today: \(usage.todayText), \(posts) posts seen\(extra > 0 && left > 0 ? ", \(UsageBar.clock(left)) of extra time left" : ""). Opens settings.")
         }
     }
@@ -141,6 +145,9 @@ struct LoginHelpBar: View {
     /// The page's colour behind it. The bar is drawn dark on a dark page and light on a light one.
     let background: UIColor
     let open: () -> Void
+    /// Grow with the iPhone's text size. At the standard size they are exactly 14 and 12.5.
+    @ScaledMetric(relativeTo: .subheadline) private var titleSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .caption) private var lineSize: CGFloat = 12.5
 
     private var dark: Bool {
         var white: CGFloat = 0
@@ -160,10 +167,10 @@ struct LoginHelpBar: View {
                     .background(Color.green.opacity(0.18), in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Unhooked never sees your password")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: titleSize, weight: .semibold))
                         .foregroundStyle(.primary)
                     Text("Why log in here? \u{00B7} Need help logging in?")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: lineSize))
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
@@ -184,6 +191,7 @@ struct LoginHelpBar: View {
         .padding(.top, 6)
         .padding(.bottom, 8)
         .environment(\.colorScheme, dark ? .dark : .light)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityLabel("Unhooked never sees your password. Why log in here, and help with logging in.")
     }
 }
@@ -213,7 +221,7 @@ struct MinutesField: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(minutes == 0 ? offLabel : label(minutes))
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
                 }
                 .foregroundStyle(Color.accentColor)
             }
@@ -251,7 +259,7 @@ struct PostsField: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(posts == 0 ? "Off" : posts == 1 ? "Every post" : "Every \(posts) posts")
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
                 }
                 .foregroundStyle(Color.accentColor)
             }

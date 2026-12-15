@@ -18,6 +18,7 @@ struct LimitView: View {
                 Image(systemName: "hourglass")
                     .font(.system(size: 44, weight: .light))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("That's your \(MinutesField.text(minutes)) for today")
                     .font(.title2.weight(.semibold))
                     .multilineTextAlignment(.center)
@@ -66,6 +67,7 @@ struct PostReminderView: View {
                 Image(systemName: "rectangle.stack")
                     .font(.system(size: 44, weight: .light))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("That's \(posts) \(posts == 1 ? "post" : "posts") today")
                     .font(.title2.weight(.semibold))
                     .multilineTextAlignment(.center)
@@ -109,6 +111,7 @@ struct DoneForNowView: View {
                 Image(systemName: "checkmark.circle")
                     .font(.system(size: 44, weight: .light))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 Text("Done for now")
                     .font(.title2.weight(.semibold))
                 Text("Swipe up from the bottom edge to close Unhooked.")
@@ -134,7 +137,7 @@ struct BreakNotice: View {
     var body: some View {
         Button(action: dismiss) {
             HStack(spacing: 10) {
-                Image(systemName: "cup.and.saucer")
+                Image(systemName: "cup.and.saucer").accessibilityHidden(true)
                 Text(text)
                     .font(.subheadline)
                     .multilineTextAlignment(.leading)

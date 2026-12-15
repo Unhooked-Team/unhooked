@@ -103,6 +103,7 @@ struct CallInvitation: View {
             VStack(spacing: 10) {
                 Image(systemName: icon).font(.title2.weight(.semibold))
                     .frame(width: 68, height: 68).background(color, in: Circle())
+                    .accessibilityHidden(true)
                 Text(title).font(.subheadline.weight(.medium))
             }
         }

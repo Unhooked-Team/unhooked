@@ -20,6 +20,7 @@ struct LabView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 34))
                         .foregroundStyle(.yellow)
+                        .accessibilityHidden(true)
                     Text("Experimental")
                         .font(.headline)
                     Text("Everything in the Lab is still being tried out. It may be slow, buggy or change without warning. If something breaks, switch it off again.")

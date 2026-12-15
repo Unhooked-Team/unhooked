@@ -79,6 +79,7 @@ struct HelpList: View {
                                 Image(systemName: "chevron.right")
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
                             }
                             .contentShape(Rectangle())
                         }
@@ -186,10 +187,10 @@ struct LoginHelpView: View {
                     AutoFillGuideView()
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "key.fill").foregroundStyle(.orange)
+                        Image(systemName: "key.fill").foregroundStyle(.orange).accessibilityHidden(true)
                         Text("Log in faster with AutoFill").font(.subheadline.weight(.semibold))
                         Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
                     }
                     .padding(16)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -247,10 +248,12 @@ struct LoginHelpView: View {
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                         .padding(.top, 4)
+                        .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             if isOpen {
                 Text(problem.why)
                     .font(.subheadline)
@@ -285,6 +288,7 @@ struct WhyHereView: View {
                     .frame(width: 64, height: 64)
                     .background(Color.blue.opacity(0.15), in: Circle())
                     .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
                 Text("Apple and Instagram don't let other apps change the Instagram app.")
                     .font(.title2.weight(.bold))
                     .multilineTextAlignment(.center)
@@ -318,6 +322,7 @@ struct DataSafetyView: View {
                     .frame(width: 64, height: 64)
                     .background(Color.green.opacity(0.15), in: Circle())
                     .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
                 Text("We never see your password or what you do.")
                     .font(.title2.weight(.bold))
                     .multilineTextAlignment(.center)

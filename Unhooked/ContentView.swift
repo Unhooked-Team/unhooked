@@ -511,6 +511,7 @@ struct PullIndicator: View {
             .animation(state.live ? nil : .easeOut(duration: 0.2), value: progress)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .accessibilityHidden(true)
     }
 }
 
@@ -524,6 +525,7 @@ struct OfflineView: View {
             Image(systemName: "wifi.slash")
                 .font(.system(size: 44))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text("Can't reach Instagram")
                 .font(.headline)
             Text(message)

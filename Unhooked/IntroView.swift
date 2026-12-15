@@ -121,6 +121,7 @@ struct IntroView: View {
                 .font(.system(size: 40))
                 .foregroundStyle(.orange)
                 .padding(.top, 60)
+                .accessibilityHidden(true)
             Text("Keep an eye on your time")
                 .font(.title2.bold())
                 .padding(.top, 12)
@@ -180,6 +181,7 @@ struct IntroView: View {
             Image(systemName: "gearshape.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(.tint)
+                .accessibilityHidden(true)
             Text("Everything's under the gear")
                 .font(.title2.bold())
             Text("Settings, help, privacy, time limits and everything about Unhooked: tap the gear in the middle of the bottom bar.")
@@ -203,6 +205,7 @@ struct IntroView: View {
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
                 .background(color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(text).font(.subheadline).foregroundStyle(.secondary)
@@ -216,6 +219,7 @@ struct IntroView: View {
                 .font(.title3)
                 .foregroundStyle(.tint)
                 .frame(width: 28)
+                .accessibilityHidden(true)
             Text(text)
         }
     }
@@ -247,6 +251,7 @@ private struct GearPointer: View {
                 .foregroundStyle(.tint)
                 .offset(y: bounce ? 6 : -4)
                 .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: bounce)
+                .accessibilityHidden(true)
             HStack(spacing: 0) {
                 icon("house")
                 icon("magnifyingglass")
@@ -276,5 +281,6 @@ private struct GearPointer: View {
             .font(.system(size: 21))
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
     }
 }
