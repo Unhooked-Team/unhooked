@@ -1,9 +1,14 @@
 import SwiftUI
 
 /// Settings > Support Unhooked. Why it is free, what it costs to keep going, and ways to help.
-/// The tip buttons are a mock-up until AppInfo.supportURL is filled in and in-app tips exist.
+/// The paid ways to help appear only once they work: the website button when AppInfo.supportURL is
+/// filled in, the in-app tip button when inAppTipsReady is true. App Review rejects buttons that do nothing.
 struct SupportView: View {
     @State private var comingSoon = false
+    /// Flip to true once Apple in-app tips exist (Paid Apps Agreement, tip products, StoreKit).
+    private let inAppTipsReady = false
+    private var websiteReady: Bool { !AppInfo.supportURL.isEmpty }
+    private var anyPaidWay: Bool { websiteReady || inAppTipsReady }
 
     var body: some View {
         ScrollView {
@@ -23,14 +28,20 @@ struct SupportView: View {
                     .foregroundStyle(.secondary)
                 Text("It will stay free for everyone. No paywall, no premium version, no ads. That part will never change.")
                     .foregroundStyle(.secondary)
-                Text("I never expect anyone to pay. Just using Unhooked is already enough for me. For anyone who'd like to do more, there are ways to support it below, free ones included.")
+                Text(anyPaidWay
+                     ? "I never expect anyone to pay. Just using Unhooked is already enough for me. For anyone who'd like to do more, there are ways to support it below, free ones included."
+                     : "I never expect anyone to pay. Just using Unhooked is already enough for me. For anyone who'd like to do more, there are free ways to help below.")
                     .foregroundStyle(.secondary)
-                Text("Keeping it on the App Store does cost money, so if you ever want to chip in, it helps me add new features and keep Unhooked working as Instagram changes. It's truly appreciated.")
-                    .foregroundStyle(.secondary)
+                if anyPaidWay {
+                    Text("Keeping it on the App Store does cost money, so if you ever want to chip in, it helps me add new features and keep Unhooked working as Instagram changes. It's truly appreciated.")
+                        .foregroundStyle(.secondary)
+                }
 
                 costs
 
+                if anyPaidWay {
                 VStack(spacing: 10) {
+                    if websiteReady {
                     Button {
                         open(AppInfo.supportURL)
                     } label: {
@@ -41,6 +52,8 @@ struct SupportView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.pink)
+                    }
+                    if inAppTipsReady {
                     Button {
                         comingSoon = true
                     } label: {
@@ -49,11 +62,15 @@ struct SupportView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.bordered)
+                    }
+                    if websiteReady && inAppTipsReady {
                     Text("Completely optional. Apple keeps 15% of tips made in the app, so the website gets more of it to Unhooked.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
+                    }
+                }
                 }
 
                 freeWays
