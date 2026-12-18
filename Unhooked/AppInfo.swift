@@ -20,7 +20,7 @@ enum AppInfo {
     static let supportURL = ""
 
     /// The number in the app's App Store address, once it has one. Turns on "Rate Unhooked". Example: "6757661674".
-    static let appStoreID = ""
+    static let appStoreID = "6849220212"
 
     static var version: String {
         let info = Bundle.main.infoDictionary
