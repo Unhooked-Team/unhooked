@@ -89,6 +89,12 @@ struct LabView: View {
             }
 
             Section {
+                Toggle("Hold a message for its menu", isOn: toggle(\.holdMenu))
+            } footer: {
+                Text("In a chat, press and hold a message: the chat blurs, the message lifts, your reactions sit above it and its options below, as in Instagram's app. Keep your finger down and slide to a reaction or an option, then let go to pick it. Let go without sliding and the menu stays open for a tap.")
+            }
+
+            Section {
                 Toggle("Live messages", isOn: recommended(\.liveKeyboard, "Live messages",
                     why: "It's on by default because it works better: the messages and the message box move together with the keyboard. Without it the chat jumps when the keyboard opens or closes."))
                 if !store.liveKeyboard {

@@ -108,6 +108,8 @@ struct ActiveRules: Codable {
     /// The Liquid Glass bottom bar floats over the page (Lab, iOS 26 and later): the page keeps room
     /// at its end so nothing stays hidden under it.
     var glassBar = false
+    /// Lab, press and hold a message: the words of messages cannot be selected (no loupe while holding).
+    var holdMenu = false
     /// Messages only: the app opens on the messages list, and the feed and search are closed.
     var messagesOnly: Bool
     /// Your own profile's address and picture as last seen, so the bottom bar has them on pages
@@ -178,6 +180,13 @@ final class RuleStore {
     var glassBar: Bool {
         get { defaults.bool(forKey: "extra.glassBar") }
         set { defaults.set(newValue, forKey: "extra.glassBar") }
+    }
+
+    /// Lab: press and hold a message in a chat for Instagram's message menu, drawn by the app as in
+    /// Instagram's own app (see HoldMenu). Off unless switched on.
+    var holdMenu: Bool {
+        get { defaults.bool(forKey: "extra.holdMenu") }
+        set { defaults.set(newValue, forKey: "extra.holdMenu") }
     }
 
     /// Live messages: in a chat the messages themselves move with the keyboard. Off: a picture of
@@ -391,6 +400,7 @@ final class RuleStore {
             rules.dmReels = value(of: dmReels, defaults: defaults)
         }
         rules.glassBar = glassAvailable && rules.ownBar && defaults.bool(forKey: "extra.glassBar")
+        rules.holdMenu = defaults.bool(forKey: "extra.holdMenu")
         if rules.messagesOnly {
             // The messages list is home, and the feed and search send you back there.
             rules.home = "/direct/inbox/"

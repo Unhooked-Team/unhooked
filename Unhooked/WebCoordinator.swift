@@ -13,6 +13,8 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
     private var colorObservation: NSKeyValueObservation?
     private var urlObservation: NSKeyValueObservation?
     let swipeBack: SwipeBackController
+    /// Lab: press and hold a message for its menu.
+    var holdMenu: HoldMenu?
     let readout = ScrollReadout()
 
     /// How far the page must be pulled before letting go reloads it.
@@ -243,6 +245,18 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
         case "colors":
             model.topColor = WebCoordinator.color(from: body["top"] as? String) ?? model.topColor
             model.bottomColor = WebCoordinator.color(from: body["bottom"] as? String) ?? model.bottomColor
+        case "holdEmoji":
+            // The person's own quick reactions, read from Instagram's reaction picker (see HoldMenu).
+            if let list = body["list"] as? [String], list.count >= 3 {
+                HoldMenu.emoji = list
+                NotificationCenter.default.post(name: .holdMenuEmoji, object: nil)
+            }
+        #if DEBUG
+        case "holdTest":
+            if let x = body["x"] as? Double, let y = body["y"] as? Double {
+                holdMenu?.debugOpen(at: CGPoint(x: x, y: y), hover: body["hover"] as? Int)
+            }
+        #endif
         case "settingsButton":
             model.needsFloatingGear = !((body["present"] as? Bool) ?? false)
         case "haptic":
@@ -343,6 +357,9 @@ final class WebCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScri
             print("[Unhooked] \(text)")
             #endif
         #if DEBUG
+        case "perfNote":
+            // The page's own notes for the phone log (the message box's place after a Reel viewer).
+            PerfLog.write("PAGE \(body["text"] as? String ?? "")")
         case "testLog":
             // Only the test pages in tests/ui/pages send this.
             DebugLog.write("page: \(body["text"] as? String ?? "")")

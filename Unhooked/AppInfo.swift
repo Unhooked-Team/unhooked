@@ -26,11 +26,26 @@ enum AppInfo {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? ""
         let build = info?["CFBundleVersion"] as? String ?? ""
-        return build.isEmpty ? short : "\(short) (\(build))"
+        let plain = build.isEmpty ? short : "\(short) (\(build))"
+        #if DEBUG
+        // Test builds also say when they were built, so a new install can be told from the last one.
+        if let url = Bundle.main.executableURL,
+           let built = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date {
+            let format = DateFormatter()
+            format.dateFormat = "d MMM HH:mm"
+            return "\(plain) · test \(format.string(from: built))"
+        }
+        #endif
+        return plain
     }
 
     /// What changed, newest first. Shown in Settings > About.
     static let changes: [(version: String, lines: [String])] = [
+        ("1.1", [
+            "Leave a tip in the app, under Settings > Support Unhooked. Completely optional: it unlocks nothing.",
+            "Rate Unhooked on the App Store from Settings.",
+            "Fixes and polish.",
+        ]),
         ("1.0", [
             "Instagram without Reels: no Reels tab, no Reels feed, no Reels on profiles.",
             "Switches for suggested posts, ads, feed videos, stories, like counts, Explore and more.",

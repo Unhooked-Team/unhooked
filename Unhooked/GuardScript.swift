@@ -18,7 +18,8 @@
 ///     - "tick":  the slow housekeeping (gear, banner, colours), a few times a second at most.
 ///
 /// It only hides elements, checks addresses and reads short labels such as "Ad".
-/// It never reads messages, captions or passwords.
+/// It never reads messages, captions or passwords. (One exception, on request: "Copy" in the Lab's
+/// press-and-hold menu reads the words of the message being copied.)
 enum GuardScript {
     static let source = #"""
     (function () {
@@ -266,6 +267,32 @@ enum GuardScript {
         }
         // App feel: no grey flash on taps, no "Open in new tab / Copy link" popup on a long press.
         lines.push('* { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }');
+        // No blue focus box around a button after it is tapped (seen on the For you / Following picker).
+        // Text boxes keep theirs; VoiceOver draws its own cursor and does not need it.
+        lines.push(':focus:not(input):not(textarea):not([contenteditable="true"]) { outline: none !important; }');
+        // While the app presses a button in one of Instagram's little menus (press and hold a message), unseen.
+        lines.push('html[data-unhooked-quiet] [role="dialog"] { visibility: hidden !important; }');
+        // Press and hold a message (Lab): the words of messages cannot be selected, as in Instagram's app.
+        // Otherwise iOS starts selecting while the finger rests: the magnifying loupe, then "Copy, Look Up".
+        // The message box and other boxes you type in keep selection.
+        if (rules.holdMenu) {
+          lines.push('html[data-unhooked-chatpage] body :not(input):not(textarea):not([contenteditable]):not([contenteditable] *) { -webkit-user-select: none !important; user-select: none !important; }');
+          // WebKit passes "none" down to everything inside, so the boxes you type in get selection back.
+          lines.push('html[data-unhooked-chatpage] [contenteditable], html[data-unhooked-chatpage] [contenteditable] *, html[data-unhooked-chatpage] input, html[data-unhooked-chatpage] textarea { -webkit-user-select: text !important; user-select: text !important; }');
+          // The website's React, Reply and "..." buttons beside a tapped message are not in Instagram's app,
+          // where holding the message does all three. Hidden, not removed: the app still presses them.
+          lines.push('html[data-unhooked-chatpage] [aria-label="Message actions"] { visibility: hidden !important; }');
+        }
+        // A reaction under a message, as in Instagram's app (measured on W's phone, 20 Dec 2026): a 29 x 24
+        // pill in the bubble's own colour (not grey) with the ring of page colour, 5 points in from the
+        // bubble's edge, overlapping it by 7 points, and room below it before the next message (71 points
+        // from message to message instead of the website's 52). See markReactions.
+        lines.push('[data-unhooked-react] { min-height: 28px !important; min-width: 33px !important; padding: 0 4px !important; border-radius: 14px !important; box-sizing: border-box !important; justify-content: center !important; align-items: center !important; margin-left: 3px !important; background-color: rgb(239, 239, 239) !important; }');
+        lines.push('html.__fb-dark-mode [data-unhooked-react] { background-color: rgb(37, 40, 46) !important; }');
+        lines.push('[data-unhooked-react] span { font-size: 13px !important; line-height: 15px !important; height: auto !important; width: auto !important; }');
+        lines.push('[data-unhooked-react-shift] { transform: translateY(-13px) !important; }');
+        lines.push('[data-unhooked-react-room] { margin-bottom: 19px !important; }');
+        lines.push('[data-unhooked-react-hidden] { visibility: hidden !important; }');
         // A tap counts at once. Without this the page may wait a third of a second to see whether a
         // second tap follows (double tap to zoom, which an app does not have).
         lines.push('html { touch-action: manipulation; }');
@@ -286,6 +313,36 @@ enum GuardScript {
         // is over it, so lines wrap early. Here that room gives way, and a bubble may use 85% of the row.
         lines.push('[role="group"] div:has(> [role="article"]) > div:not([role="article"]) { flex-shrink: 10 !important; min-width: 0 !important; }');
         lines.push('[role="group"] [role="article"] { max-width: 90% !important; flex-shrink: 0 !important; }');
+        // Reels and posts sent in a chat, as in the app (measured against it on W's phone, 11 Dec 2026):
+        // a 160 by 284 point card (the website draws 200 by 356), a small header, a big play button in
+        // the middle, and a round share button beside the card (see markShareCards).
+        lines.push('[data-unhooked-sc] { width: 160px !important; height: 284px !important; max-width: none !important; min-width: 0 !important; }');
+        lines.push('img[data-unhooked-sc] { object-fit: cover !important; }');
+        lines.push('[data-unhooked-sc-frame] { position: relative !important; border-radius: 16px !important; }');
+        lines.push('[data-unhooked-sc-frame]::after { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 32px; margin: -16px 0 0 -12px;' +
+          ' background: url("data:image/svg+xml;utf8,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 28%27><path d=%27M3 2.6v22.8a1.6 1.6 0 0 0 2.4 1.3l17.6-11.4a1.6 1.6 0 0 0 0-2.6L5.4 1.3A1.6 1.6 0 0 0 3 2.6z%27 fill=%27white%27/></svg>") center / contain no-repeat;' +
+          ' filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.35)); pointer-events: none; z-index: 2; }');
+        lines.push('[data-unhooked-sc-av] { width: 22px !important; height: 22px !important; min-width: 22px !important; }');
+        lines.push('[data-unhooked-sc-frame] svg[aria-label="Clip"] { width: 20px !important; height: 20px !important; }');
+        lines.push('[data-unhooked-sc-art] { position: relative !important; }');
+        lines.push('[data-unhooked-sc-share] { position: absolute; top: 50%; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%;' +
+          ' background: rgb(239, 239, 239); color: rgb(0, 0, 0); display: flex; align-items: center; justify-content: center; z-index: 3; cursor: pointer; }');
+        lines.push('html.__fb-dark-mode [data-unhooked-sc-share] { background: rgb(38, 38, 38); color: rgb(245, 245, 245); }');
+        lines.push('[data-unhooked-sc-share="left"] { right: calc(100% + 8px); }');
+        lines.push('[data-unhooked-sc-share="right"] { left: calc(100% + 8px); }');
+        lines.push('[data-unhooked-sc-share] svg { width: 17px; height: 17px; display: block; }');
+        // A Reel opened from a chat, as in the app (W's screenshots, 20 Dec 2026). The keyboard leaves the
+        // Reel where it is and dims it, instead of squeezing it into a small box (see fitViewer), and the
+        // reply pill is Instagram's dark grey, 15 points in from the sides and 31 points over the bottom.
+        lines.push('html[data-unhooked-viewer-kb] [data-unhooked-viewer] { height: var(--unhooked-viewer-h) !important; max-height: none !important; min-height: var(--unhooked-viewer-h) !important; flex: none !important; margin-bottom: calc(0px - var(--unhooked-viewer-shrink)) !important; }');
+        lines.push('html[data-unhooked-viewer-kb] [data-unhooked-vfix] { width: var(--unhooked-viewer-w) !important; max-width: none !important; min-width: var(--unhooked-viewer-w) !important; height: var(--unhooked-viewer-h) !important; max-height: none !important; min-height: var(--unhooked-viewer-h) !important; aspect-ratio: auto !important; flex: none !important; }');
+        lines.push('html[data-unhooked-viewer-kb] [data-unhooked-viewer] video { filter: brightness(0.45); transition: filter 0.2s; }');
+        lines.push('[data-unhooked-viewer-bar] { margin-bottom: calc(var(--unhooked-bar-mb, 0px) + 19px) !important; }');
+        lines.push('html[data-unhooked-viewer-kb] [data-unhooked-viewer-bar] { margin-bottom: calc(var(--unhooked-bar-mb, 0px) + 4px) !important; }');
+        lines.push('html.__fb-dark-mode [data-unhooked-viewer-bar] { background-color: rgb(24, 28, 31) !important; }');
+        // Under the pill Instagram's viewer is black to the bottom edge; ours showed the chat's colour there
+        // (the box's 42 point lift belongs to the layer that holds the viewer). Only while a viewer is in it.
+        lines.push('[data-unhooked-composer]:has([data-unhooked-viewer]) { background-color: #000 !important; }');
         // The message box: a filled pill with no outline, as in the app (see markComposer).
         // Light or dark comes from the class Instagram itself puts on the page, so a switch shows at once.
         lines.push('[data-unhooked-pill] { background-color: rgb(239, 239, 239) !important; }');
@@ -345,6 +402,7 @@ enum GuardScript {
       var lastFeedEnd = false;
       var lastThread = '';
       var lastComments = false;
+      var lastChatPage = false;
       function markPage() {
         var root = document.documentElement;
         if (!root) { return; }
@@ -361,6 +419,10 @@ enum GuardScript {
         }
         var chat = /^\/direct\/t\/(\d+)/.exec(location.pathname);
         var thread = chat ? chat[1] : '';
+        if (!!chat !== lastChatPage && root.removeAttribute) {
+          lastChatPage = !!chat;
+          if (chat) { root.setAttribute('data-unhooked-chatpage', ''); } else { root.removeAttribute('data-unhooked-chatpage'); }
+        }
         if (thread !== lastThread) {
           lastThread = thread;
           tellApp({ type: 'chat', thread: thread });
@@ -717,8 +779,19 @@ enum GuardScript {
       // inside in the same row, and it showed Instagram's own plain box until the chat was reopened
       // (W's phone, 10 Dec 2026). So the inside counts too, not only the row.
       function composerStyled() {
-        return !!(composer && composer.isConnected && composer.getBoundingClientRect().height > 0 &&
-          composerFill && composerFill.isConnected && composerEdge && composerEdge.isConnected);
+        if (!(composer && composer.isConnected && composer.getBoundingClientRect().height > 0 &&
+          composerFill && composerFill.isConnected && composerEdge && composerEdge.isConnected)) return false;
+        // The box you type in must still be the one inside the marked row (Instagram may build a new one).
+        var editor = document.querySelector('[contenteditable="true"][role="textbox"]');
+        return !editor || composerFill.contains(editor);
+      }
+      function unmarkOthers(attr, keep, also) {
+        var marked = document.querySelectorAll('[' + attr + ']');
+        for (var i = 0; i < marked.length; i++) {
+          if (marked[i] === keep) continue;
+          marked[i].removeAttribute(attr);
+          for (var k = 0; k < also.length; k++) marked[i].removeAttribute(also[k]);
+        }
       }
       function markComposer() {
         if (!isChat(location.pathname)) return;
@@ -739,6 +812,13 @@ enum GuardScript {
           if (el.getBoundingClientRect().width >= window.innerWidth - 1) { row = el; break; }
         }
         if (!row) return;
+        // Only one box at a time carries the marks. Instagram sometimes builds the box again in another
+        // row (after a Reel viewer, a voice message or a new chat), and an old row that kept its mark kept
+        // its 42 point lift too: the box then stood twice as high, 85 points over the bottom with a gap
+        // under it, and floated 40 points over the keyboard (W's phone, 20 Dec 2026).
+        unmarkOthers('data-unhooked-composer', row, ['data-unhooked-composer-typing']);
+        unmarkOthers('data-unhooked-pill', fill, ['data-unhooked-cam-room']);
+        unmarkOthers('data-unhooked-pill-edge', edge, []);
         fill.setAttribute('data-unhooked-pill', '');
         edge.setAttribute('data-unhooked-pill-edge', '');
         // After a message is sent Instagram empties the box by script, and the keyboard is never told,
@@ -758,6 +838,7 @@ enum GuardScript {
         // The row's own room below the box, read once: once marked, the lift above is part of its padding.
         if (row.__unhookedBase === undefined) row.__unhookedBase = parseFloat(getComputedStyle(row).paddingBottom) || 0;
         row.setAttribute('data-unhooked-composer', '');
+        if (composer !== row) setTimeout(function () { noteBox('box marked'); }, 400);
         composer = row;
         placeCamera();
       }
@@ -914,11 +995,109 @@ enum GuardScript {
         };
       }
 
+      // The little reaction under a message (see the CSS for [data-unhooked-react]): the pill itself, the
+      // row that pulls it up into the bubble, and the row under that, which gets the room below it.
+      // Found by shape: a reaction button holding a small pill with only emoji (and maybe a count) in it.
+      function markReactions() {
+        if (!/^\/direct\/t\//.test(location.pathname)) { return; }
+        var buttons = document.querySelectorAll('div[role="button"] > div[role="none"]:not([data-unhooked-react])');
+        for (var i = 0; i < buttons.length; i++) {
+          var pill = buttons[i];
+          var words = (pill.textContent || '').trim();
+          if (!words || words.length > 12 || /[A-Za-z]/.test(words)) { continue; }
+          var box = pill.getBoundingClientRect();
+          if (box.height < 12 || box.height > 30 || box.width > 120) { continue; }
+          if (!pill.querySelector('span')) { continue; }
+          var button = pill.parentElement;
+          var shift = button && button.parentElement;
+          var room = shift && shift.parentElement;
+          if (!shift || !room || getComputedStyle(shift).transform === 'none') { continue; }
+          pill.setAttribute('data-unhooked-react', '');
+          shift.setAttribute('data-unhooked-react-shift', '');
+          room.setAttribute('data-unhooked-react-room', '');
+        }
+      }
+
+      // ---------------------------------------------------------------- Reels and posts sent in chats
+      // The website draws a shared Reel as a 200 by 356 card with nothing beside it. The app draws it
+      // smaller, with a play button and a round share button next to it. The card's boxes are tagged
+      // here and sized by the style above. Share works Instagram's own "Forward" (under "See more
+      // options" for that message), so it opens Instagram's own share sheet. A save button as in the app
+      // is left out: the website offers no way to save a post from a chat.
+      var shareIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M22 3 9.2 10.1M22 3l-6.8 18-3.9-8.5L2.5 6.6Z"/></svg>';
+      function markShareCards() {
+        if (!isChat(location.pathname)) return;
+        var clips = document.querySelectorAll('[role="group"] [role="article"] svg[aria-label="Clip"]');
+        for (var i = 0; i < clips.length; i++) {
+          var article = clips[i].closest('[role="article"]');
+          if (!article || (article.querySelector('[data-unhooked-sc-frame]') && article.querySelector('[data-unhooked-sc-share]'))) continue;
+          var media = null, imgs = article.getElementsByTagName('img');
+          for (var k = 0; k < imgs.length; k++) { var r = imgs[k].getBoundingClientRect(); if (r.width >= 120 && r.height >= 200) { media = imgs[k]; break; } }
+          if (!media) { var v = article.querySelector('video'); if (v && v.getBoundingClientRect().height >= 200) media = v; }
+          if (!media) continue;
+          var size = media.getBoundingClientRect();
+          // Every box from the picture up to the message that is as big as the card gets the card's size.
+          for (var el = media; el; el = el.parentElement) {
+            var b = el.getBoundingClientRect();
+            if (Math.abs(b.width - size.width) > 2 || Math.abs(b.height - size.height) > 2) break;
+            el.setAttribute('data-unhooked-sc', '');
+            if (!article.querySelector('[data-unhooked-sc-frame]') && getComputedStyle(el).overflow === 'hidden' && parseFloat(getComputedStyle(el).borderTopLeftRadius) > 8) el.setAttribute('data-unhooked-sc-frame', '');
+            if (el === article) break;
+          }
+          // The sender's picture in the card's header, and the boxes around it of the same size.
+          for (var a = 0; a < imgs.length; a++) {
+            var ar = imgs[a].getBoundingClientRect();
+            if (imgs[a] === media || ar.width < 20 || ar.width > 48 || Math.abs(ar.width - ar.height) > 2) continue;
+            for (var p = imgs[a]; p && p !== article; p = p.parentElement) {
+              var pr = p.getBoundingClientRect();
+              if (Math.abs(pr.width - ar.width) > 2 || Math.abs(pr.height - ar.height) > 2) break;
+              p.setAttribute('data-unhooked-sc-av', '');
+            }
+            break;
+          }
+          article.setAttribute('data-unhooked-sc-art', '');
+          var row = article.parentElement;
+          var mine = row && (article.getBoundingClientRect().left + article.getBoundingClientRect().width / 2) > row.getBoundingClientRect().left + row.getBoundingClientRect().width / 2;
+          var share = document.createElement('div');
+          share.setAttribute('data-unhooked-sc-share', mine ? 'left' : 'right');
+          share.setAttribute('role', 'button');
+          share.setAttribute('aria-label', 'Share');
+          share.innerHTML = shareIcon;
+          share.addEventListener('click', forwardMessage, true);
+          if (!article.querySelector('[data-unhooked-sc-share]')) article.appendChild(share);
+        }
+      }
+      function forwardMessage(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        var article = event.currentTarget.closest('[role="article"]');
+        var row = article && article.parentElement;
+        var more = row && row.querySelector('svg[aria-label^="See more options"]');
+        if (!more) return;
+        tellApp({ type: 'haptic', kind: 'send' });
+        (more.closest('[role="button"]') || more.parentElement).click();
+        // The menu opens a moment later; it is kept out of sight and its "Forward" pressed.
+        var tries = 0;
+        (function look() {
+          var items = document.querySelectorAll('[role="dialog"] [role="button"], [role="dialog"] [role="menuitem"]');
+          for (var i = 0; i < items.length; i++) {
+            if ((items[i].textContent || '').trim().indexOf('Forward') !== 0) continue;
+            var menu = items[i].closest('[role="dialog"]');
+            if (menu) menu.style.setProperty('visibility', 'hidden', 'important');
+            items[i].click();
+            return;
+          }
+          if (tries++ < 30) setTimeout(look, 50);
+        })();
+      }
+
       function tick() {
         if (!document.body) { return; }
         markPage();
+        markReactions();
         markComposer();
         markHeader();
+        markShareCards();
         tagBar();
         reportBar();
         tagGear();
@@ -971,6 +1150,9 @@ enum GuardScript {
         waiting.push(article);
       }
       function watch(records) {
+        // A reaction just added to a message gets its app look before the page is drawn (on the next tick
+        // it would first show the website's own and then jump).
+        markReactions();
         if (sigList && (!sigList.isConnected || !sigStrip.isConnected)) {
           watchList(null, null);
           tellApp({ type: 'typingSig', sig: '' });
@@ -988,6 +1170,7 @@ enum GuardScript {
         // Before the chat is first drawn (an observer runs before the screen is), so the box never jumps.
         if (!composerStyled() || (camera && !camera.isConnected)) markComposer();
         if (!(headerBack && headerBack.isConnected)) markHeader();
+        if (chats) markShareCards();
         if (callOn && !(callEl && callEl.isConnected) && isChat(location.pathname)) placeCall();
         for (var r = 0; r < records.length; r++) {
           var added = records[r].addedNodes;
@@ -1039,10 +1222,78 @@ enum GuardScript {
       var viewerEntry = false;
       var overlayPush = false;
       var skipPop = false;
+      // The Reel viewer and the keyboard. The app makes the page shorter while the keyboard is up, and the
+      // viewer then shrank the Reel to fit (a narrow box on the left on W's phone). Instead the Reel keeps
+      // the height it had and runs on under the keyboard, dimmed, and only the reply pill rides up.
+      var viewerTallest = 0, viewerHeight = 0;
+      function fitViewer() {
+        var root = document.documentElement;
+        var scroller = document.querySelector('[data-unhooked-viewer]');
+        if (!scroller) {
+          if (viewerTallest) setTimeout(function () { noteBox('after viewer'); }, 900);
+          viewerTallest = 0;
+          root.removeAttribute('data-unhooked-viewer-kb');
+          return;
+        }
+        if (innerHeight >= viewerTallest - 1) {
+          viewerTallest = innerHeight;
+          root.removeAttribute('data-unhooked-viewer-kb');
+          var size = scroller.getBoundingClientRect();
+          viewerHeight = size.height;
+          root.style.setProperty('--unhooked-viewer-w', size.width + 'px');
+          // Each Reel in the viewer takes its width from the page's height (9 by 16). With the keyboard
+          // up the page is shorter, so they became narrow boxes. They keep the size they have now.
+          var boxes = scroller.querySelectorAll('div, video, img');
+          for (var b = 0; b < boxes.length && b < 600; b++) {
+            var br = boxes[b].getBoundingClientRect();
+            if (Math.abs(br.width - size.width) < 2 && Math.abs(br.height - size.height) < 2) boxes[b].setAttribute('data-unhooked-vfix', '');
+          }
+          markViewerBar(scroller);
+          return;
+        }
+        if (innerHeight > viewerTallest - 120 || !viewerHeight) return;
+        root.style.setProperty('--unhooked-viewer-h', viewerHeight + 'px');
+        root.style.setProperty('--unhooked-viewer-shrink', (viewerTallest - innerHeight) + 'px');
+        root.setAttribute('data-unhooked-viewer-kb', '');
+      }
+      // Debug builds: where the message box stands, for the phone log (box too high after a Reel, 20 Dec).
+      function noteBox(when) {
+        var rows = document.querySelectorAll('[data-unhooked-composer]');
+        var pill = document.querySelector('[data-unhooked-pill]');
+        var p = pill ? pill.getBoundingClientRect() : null;
+        tellApp({ type: 'perfNote', text: when + ': marked rows ' + rows.length + ', pad ' + (rows[0] ? getComputedStyle(rows[0]).paddingBottom : '-') +
+          ', box bottom ' + (p ? Math.round(innerHeight - p.bottom) : '-') + ' above the page end, page ' + innerHeight + ', typing ' + !!document.querySelector('[data-unhooked-composer-typing]') });
+      }
+      function markViewerBar(scroller) {
+        var layer = scroller.parentElement;
+        for (var up = 0; layer && up < 4 && !layer.querySelector('textarea'); up++) layer = layer.parentElement;
+        var field = layer && layer.querySelector('textarea');
+        if (!field) return;
+        for (var el = field.parentElement; el && el !== layer; el = el.parentElement) {
+          var cs = getComputedStyle(el);
+          if (cs.backgroundColor === 'rgba(0, 0, 0, 0)' || parseFloat(cs.borderTopLeftRadius) < 14) continue;
+          if (el.hasAttribute('data-unhooked-viewer-bar')) return;
+          // Moved in from what Instagram gives it, once: 5 more points at each side, 19 more below.
+          // Read first: the style is live, and the marked bar's own rule changes these at once.
+          var ml = parseFloat(cs.marginLeft) || 0, mr = parseFloat(cs.marginRight) || 0, mb = parseFloat(cs.marginBottom) || 0;
+          el.setAttribute('data-unhooked-viewer-bar', '');
+          var wide = el.getBoundingClientRect().width;
+          el.style.setProperty('width', (wide - 10) + 'px', 'important');
+          el.style.setProperty('max-width', (wide - 10) + 'px', 'important');
+          el.style.setProperty('margin-left', (ml + 5) + 'px', 'important');
+          el.style.setProperty('margin-right', (mr + 5) + 'px', 'important');
+          el.style.setProperty('--unhooked-bar-mb', mb + 'px');
+          return;
+        }
+      }
+      window.addEventListener('resize', fitViewer);
       function handleReelViewers() {
+        fitViewer();
+        if (!document.querySelector('[data-unhooked-viewer]')) document.documentElement.removeAttribute('data-unhooked-viewer-open');
         if (viewer && !document.contains(viewer)) {
           // Closed with its own X button: take our extra step out of the history again.
           viewer = null;
+          document.documentElement.removeAttribute('data-unhooked-viewer-open');
           if (viewerEntry) { viewerEntry = false; skipPop = true; history.back(); }
         }
         var videos = document.getElementsByTagName('video');
@@ -1056,6 +1307,7 @@ enum GuardScript {
             var style = getComputedStyle(el);
             if (style.scrollSnapType.indexOf('y') === 0 && (style.overflowY === 'scroll' || style.overflowY === 'auto')) {
               el.setAttribute('data-unhooked-viewer', '1');
+              document.documentElement.setAttribute('data-unhooked-viewer-open', '');
               if (dmReels !== 'free') {
                 el.setAttribute('data-unhooked-lock', '1');
                 el.style.setProperty('overflow-y', 'hidden', 'important');
@@ -1795,6 +2047,263 @@ enum GuardScript {
       document.addEventListener('touchend', function () { swipeEnd(false); }, { passive: true, capture: true });
       document.addEventListener('touchcancel', function () { swipeEnd(true); }, { passive: true, capture: true });
 
+      // ---------------------------------------------------------------- press and hold a message (Lab)
+      // The app draws the menu itself (HoldMenu.swift), like Instagram's own app: the chat blurs, the
+      // message lifts, a bar of reactions sits above it and a menu below. This part answers the app's
+      // questions: which message is under the finger and where exactly its bubble is, and later
+      // presses Instagram's own buttons for that message (React, Reply, See more options), hidden,
+      // so every reaction, reply or unsend is Instagram's. Text is read only for "Copy", when asked.
+      var hold = null;
+      var holdSwallow = 0;
+      function radiiOf(el) {
+        var s = getComputedStyle(el);
+        var r = function (v) { return Math.max(0, parseFloat(v) || 0); };
+        return [r(s.borderTopLeftRadius), r(s.borderTopRightRadius), r(s.borderBottomRightRadius), r(s.borderBottomLeftRadius)];
+      }
+      function paintedBox(el) {
+        var s = getComputedStyle(el);
+        var bg = s.backgroundColor;
+        var painted = bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)';
+        var round = Math.max.apply(null, radiiOf(el)) >= 8;
+        return round && (painted || s.overflow === 'hidden' || s.overflowX === 'hidden' || el.tagName === 'IMG' || el.tagName === 'VIDEO');
+      }
+      // The bubble: the outermost rounded, painted box between the finger and the message row that is
+      // still narrower than the chat (a photo, a shared post or a voice note is a rounded box too).
+      function bubbleOf(target, row) {
+        var best = null;
+        for (var el = target; el && el !== row && el !== document.body; el = el.parentElement) {
+          var r = el.getBoundingClientRect();
+          if (r.width < 24 || r.height < 20) { continue; }
+          if (r.width > innerWidth - 40 || r.height > innerHeight * 0.9) { break; }
+          if (paintedBox(el)) { best = el; }
+        }
+        return best;
+      }
+      function labelledButton(row, start) {
+        var svg = row.querySelector('svg[aria-label^="' + start + '"]');
+        return svg ? (svg.closest("[role='button'], button") || svg.parentElement) : null;
+      }
+      function isDark() {
+        var c = getComputedStyle(document.body).backgroundColor || '';
+        var m = c.match(/\d+(\.\d+)?/g);
+        if (!m || m.length < 3 || (m.length > 3 && parseFloat(m[3]) === 0)) { c = getComputedStyle(document.documentElement).backgroundColor || ''; m = c.match(/\d+(\.\d+)?/g); }
+        if (!m || m.length < 3) { return matchMedia('(prefers-color-scheme: dark)').matches; }
+        return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128;
+      }
+      function holdReset(keepHidden) {
+        var h = hold;
+        if (!h) { return; }
+        h.bubble.style.transition = h.was.transition;
+        h.bubble.style.transform = h.was.transform;
+        h.bubble.style.transformOrigin = h.was.origin;
+        if (!keepHidden) { h.bubble.style.opacity = h.was.opacity; }
+        var pills = document.querySelectorAll('[data-unhooked-react-hidden]');
+        for (var i = 0; i < pills.length; i++) { pills[i].removeAttribute('data-unhooked-react-hidden'); }
+        document.documentElement.style.webkitUserSelect = '';
+      }
+      window.__unhookedHold = {
+        // A finger has rested on (x, y) for a moment. A message there? Then its bubble starts to sink in.
+        begin: function (x, y) {
+          if (hold) { holdReset(false); hold = null; }
+          if (!/^\/direct\/t\//.test(location.pathname) || x < 24) { return null; }
+          var target = document.elementFromPoint(x, y);
+          if (!target || !target.closest || target.closest("[role='textbox'], textarea, input, [role='dialog'], a[href^='/'][role='link'] img[alt*='profile']")) { return null; }
+          var found = messageRowOf(target);
+          if (!found) { return null; }
+          var bubble = bubbleOf(target, found.row);
+          if (!bubble) { return null; }
+          var r = bubble.getBoundingClientRect();
+          if (x < r.left - 6 || x > r.right + 6 || y < r.top - 6 || y > r.bottom + 6) { return null; }
+          swipe = null;
+          hold = { bubble: bubble, row: found.row, mover: found.mover, reply: found.button,
+                   was: { transition: bubble.style.transition, transform: bubble.style.transform, origin: bubble.style.transformOrigin, opacity: bubble.style.opacity } };
+          document.documentElement.style.webkitUserSelect = 'none';
+          // Your own messages stand on the right.
+          var own = innerWidth - r.right < r.left;
+          var words = wordsBox(bubble);
+          // The time heading above the message ("Sat 23:46"), for the menu's first line. The app writes it
+          // out the way Instagram's app does ("YESTERDAY AT 11:46 PM").
+          var time = '';
+          var when = '';
+          var spans = document.querySelectorAll('span');
+          for (var t = 0; t < spans.length; t++) {
+            var span = spans[t];
+            if (span.children.length) { continue; }
+            var text = span.textContent || '';
+            if (text.length > 30) { continue; }
+            var match = text.match(/(\d{1,2}:\d{2})(\s*[AaPp]\.?[Mm]\.?)?/);
+            if (!match) { continue; }
+            var box = span.getBoundingClientRect();
+            if (box.height && box.top < r.top) { time = (match[1] + (match[2] || '')).replace(/\s+/, ' ').trim(); when = text.trim(); }
+          }
+          // The reaction under the message lifts out with it, as in Instagram's app.
+          markReactions();
+          var pill = null;
+          // (Instagram may keep it outside the message's own row, so the whole chat is looked through.)
+          var pills = document.querySelectorAll('[data-unhooked-react]');
+          for (var p = 0; p < pills.length; p++) {
+            var pr = pills[p].getBoundingClientRect();
+            if (pr.width && pr.top > r.top && pr.top < r.bottom + 6 && pr.left < r.right && pr.right > r.left) { pill = pills[p]; break; }
+          }
+          hold.pill = pill;
+          var pb = pill ? pill.getBoundingClientRect() : null;
+          // Your own reaction, for the dot under it in the bar: a single emoji on the other person's message
+          // (a number or two emoji means someone else reacted too, and then there is no telling).
+          var mine = '';
+          if (pill && !own) {
+            var said = (pill.textContent || '').trim();
+            if (said && !/\d/.test(said) && Array.from(said.replace(/[\uFE0F\u200D]|\uD83C[\uDFFB-\uDFFF]/g, '')).length === 1) { mine = said; }
+          }
+          return JSON.stringify({
+            time: time, when: when, mine: mine,
+            rx: pb ? pb.left : 0, ry: pb ? pb.top : 0, rw: pb ? pb.width : 0, rh: pb ? pb.height : 0,
+            x: r.left, y: r.top, w: r.width, h: r.height, radii: radiiOf(bubble), own: own, dark: isDark(),
+            text: !!words, react: !!labelledButton(found.row, 'React'), reply: !!found.button,
+            more: !!labelledButton(found.row, 'See more options')
+          });
+        },
+        // Kept for older app builds: the reaction now lifts out with the bubble, so nothing is hidden.
+        snap: function () {},
+        // The menu is open: the app shows its own picture of the bubble, so the real one makes way, and the
+        // lifting finger must not count as a tap on the page. With learn, the person's own quick reactions
+        // are read from Instagram's reaction picker (opened unseen, closed again) for the app's bar.
+        lift: function (learn) {
+          var h = hold;
+          if (!h) { return; }
+          h.lifted = true;
+          holdSwallow = Date.now() + 100000;
+          h.bubble.style.transition = 'none';
+          h.bubble.style.transform = h.was.transform;
+          h.bubble.style.opacity = '0';
+          if (h.pill) { h.pill.setAttribute('data-unhooked-react-hidden', ''); }
+          if (learn) { holdLearn(h); }
+        },
+        // The menu has closed (or never opened): the bubble is back.
+        end: function () {
+          var lifted = hold && hold.lifted;
+          holdReset(false);
+          hold = null;
+          holdSwallow = lifted ? Date.now() + 350 : 0;
+          try { var sel = window.getSelection && window.getSelection(); if (sel) { sel.removeAllRanges(); } } catch (e) {}
+        },
+        // The words of the held message, for "Copy" only.
+        text: function () {
+          if (!hold) { return ''; }
+          return (hold.bubble.innerText || '').trim();
+        },
+        // Presses Instagram's own button for the held message. kind: react (with the emoji), choose
+        // (Instagram's full emoji picker, shown), reply, or menu (an item of "See more options", by its
+        // words; "" shows that menu itself). Returns false when the button is not there.
+        act: function (kind, arg) { return holdAct(hold, kind, arg); }
+      };
+      function holdAct(h, kind, arg) {
+          if (!h) { return false; }
+          // Still reading the quick reactions: Instagram's picker is open. A moment later.
+          if (h.learning) { setTimeout(function () { holdAct(h, kind, arg); }, 80); return true; }
+          var row = h.row;
+          if (kind === 'reply') {
+            if (!h.reply) { return false; }
+            h.reply.click();
+            var focus = function () {
+              var box = document.querySelector("[role='textbox'][contenteditable='true'], textarea");
+              if (box && box.focus) { box.focus(); }
+            };
+            focus();
+            setTimeout(focus, 150);
+            return true;
+          }
+          if (kind === 'react' || kind === 'choose') {
+            var react = labelledButton(row, 'React');
+            if (!react) { return false; }
+            if (kind === 'choose') {
+              holdQuietly(react, function (item) {
+                return (item.textContent || '').trim().indexOf('Choose') === 0 || (item.getAttribute('aria-label') || '').indexOf('Choose') === 0;
+              }, null, true);
+              return true;
+            }
+            // Not one of Instagram's quick reactions after all: the picker is shown to pick from.
+            holdQuietly(react, function (item) { return (item.textContent || '').trim() === arg; }, function () {});
+            return true;
+          }
+          if (kind === 'menu') {
+            var more = labelledButton(row, 'See more options');
+            if (!more) { return false; }
+            if (!arg) { more.click(); return true; }
+            // Not in this message's menu after all: then the menu itself is shown, so nothing is lost.
+            holdQuietly(more, function (item) { return (item.textContent || '').trim().indexOf(arg) === 0; }, function () {});
+            return true;
+          }
+          return false;
+      }
+      // Instagram's own little menus open unseen while the app presses something in them.
+      function holdUnquiet() { document.documentElement.removeAttribute('data-unhooked-quiet'); }
+      function holdQuietly(button, pick, missing, showAfter) {
+        document.documentElement.setAttribute('data-unhooked-quiet', '');
+        button.click();
+        var tries = 0;
+        (function look() {
+          var items = document.querySelectorAll('[role="dialog"] [role="button"], [role="dialog"] [role="menuitem"], [role="dialog"] button');
+          for (var i = 0; i < items.length; i++) {
+            if (!pick(items[i])) { continue; }
+            if (showAfter) { holdUnquiet(); }
+            items[i].click();
+            // What comes next (Instagram's "Unsend?" question, its full emoji picker) is shown.
+            setTimeout(holdUnquiet, 60);
+            return;
+          }
+          if (tries++ < 30) { setTimeout(look, 40); return; }
+          holdUnquiet();
+          if (missing) { missing(); }
+        })();
+      }
+      function holdLearn(h) {
+        var react = labelledButton(h.row, 'React');
+        if (!react) { return; }
+        h.learning = true;
+        document.documentElement.setAttribute('data-unhooked-quiet', '');
+        react.click();
+        var tries = 0;
+        (function look() {
+          var dialog = document.querySelector('[role="dialog"]');
+          var list = [];
+          if (dialog) {
+            var buttons = dialog.querySelectorAll('[role="button"], button');
+            for (var i = 0; i < buttons.length; i++) {
+              var t = (buttons[i].textContent || '').trim();
+              if (t && t.length <= 8 && !/[A-Za-z0-9]/.test(t) && list.indexOf(t) < 0) { list.push(t); }
+            }
+          }
+          if (list.length >= 3 || tries++ > 25) {
+            if (list.length >= 3) { tellApp({ type: 'holdEmoji', list: list.slice(0, 8) }); }
+            // Closed again, once Instagram has finished opening it (an Escape sent at once is missed):
+            // Escape, and if it is still there, a second press on React, which closes it too.
+            setTimeout(function () {
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+              var checks = 0;
+              (function shut() {
+                if (!document.querySelector('[role="dialog"]')) { holdUnquiet(); h.learning = false; return; }
+                if (checks === 4) { react.click(); }
+                if (checks++ < 20) { setTimeout(shut, 60); return; }
+                holdUnquiet();
+                h.learning = false;
+              })();
+            }, 220);
+            return;
+          }
+          setTimeout(look, 40);
+        })();
+      }
+      // The finger that opened the menu lifts over the page: not a tap there.
+      var holdBlock = function (event) {
+        // Only a real finger: the app's own presses on Instagram's buttons (act, learn) must go through.
+        if (event.isTrusted && Date.now() < holdSwallow) {
+          if (event.cancelable) { event.preventDefault(); }
+          event.stopPropagation();
+        }
+      };
+      document.addEventListener('touchend', holdBlock, { passive: false, capture: true });
+      document.addEventListener('click', holdBlock, { capture: true });
+
       // ---------------------------------------------------------------- testing aid: what is the feed doing?
 
       // Runs only while "Scroll readout" is switched on in Settings. Ten times a second it notes
@@ -2086,6 +2595,7 @@ enum GuardScript {
             viewerEntry = false;
             if (viewer && document.contains(viewer)) { closeViewer(viewer); }
             viewer = null;
+            document.documentElement.removeAttribute('data-unhooked-viewer-open');
           }
           settleSoon(marks);
           return;

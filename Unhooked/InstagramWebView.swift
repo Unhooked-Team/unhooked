@@ -113,6 +113,8 @@ struct InstagramWebView: UIViewRepresentable {
                 webView.load(URLRequest(url: (isHome && !loggedIn) ? loginURL : start))
             }
         }
+        // Lab: press and hold a message for its menu (see HoldMenu). Asks RuleStore at every press.
+        coordinator.holdMenu = HoldMenu(webView: webView)
         return WebContainerView(webView: webView)
     }
 }

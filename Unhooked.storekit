@@ -1,0 +1,75 @@
+{
+  "identifier": "36F96550",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "6900000001",
+      "localizations": [
+        {
+          "description": "A small thank-you for Unhooked.",
+          "displayName": "Small tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.unhookedteam.unhooked.tip.small",
+      "referenceName": "Small tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "2.99",
+      "familyShareable": false,
+      "internalID": "6900000002",
+      "localizations": [
+        {
+          "description": "A kind thank-you for Unhooked.",
+          "displayName": "Kind tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.unhookedteam.unhooked.tip.medium",
+      "referenceName": "Kind tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "6900000003",
+      "localizations": [
+        {
+          "description": "A big thank-you for Unhooked.",
+          "displayName": "Big tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.unhookedteam.unhooked.tip.large",
+      "referenceName": "Big tip",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "9.99",
+      "familyShareable": false,
+      "internalID": "6900000004",
+      "localizations": [
+        {
+          "description": "A huge thank-you for Unhooked.",
+          "displayName": "Huge tip",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.unhookedteam.unhooked.tip.huge",
+      "referenceName": "Huge tip",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "NLD"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

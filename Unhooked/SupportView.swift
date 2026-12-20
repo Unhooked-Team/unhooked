@@ -2,11 +2,11 @@ import SwiftUI
 
 /// Settings > Support Unhooked. Why it is free, what it costs to keep going, and ways to help.
 /// The paid ways to help appear only once they work: the website button when AppInfo.supportURL is
-/// filled in, the in-app tip button when inAppTipsReady is true. App Review rejects buttons that do nothing.
+/// filled in, the in-app tips once Apple returns the tip products (TipJar). App Review rejects buttons that do nothing.
 struct SupportView: View {
     @State private var comingSoon = false
-    /// Flip to true once Apple in-app tips exist (Paid Apps Agreement, tip products, StoreKit).
-    private let inAppTipsReady = false
+    @ObservedObject private var tips = TipJar.shared
+    private var inAppTipsReady: Bool { !tips.products.isEmpty }
     private var websiteReady: Bool { !AppInfo.supportURL.isEmpty }
     private var anyPaidWay: Bool { websiteReady || inAppTipsReady }
 
@@ -54,14 +54,7 @@ struct SupportView: View {
                     .tint(.pink)
                     }
                     if inAppTipsReady {
-                    Button {
-                        comingSoon = true
-                    } label: {
-                        Label("Leave a tip in the app", systemImage: "cup.and.saucer.fill")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
+                        tipButtons
                     }
                     if websiteReady && inAppTipsReady {
                     Text("Completely optional. Apple keeps 15% of tips made in the app, so the website gets more of it to Unhooked.")
@@ -85,10 +78,91 @@ struct SupportView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Support Unhooked")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await tips.load() }
+        .alert(tipAlertTitle, isPresented: tipAlertShown) {
+            Button("OK", role: .cancel) { tips.status = .idle }
+        } message: {
+            Text(tipAlertMessage)
+        }
         .alert("Coming soon", isPresented: $comingSoon) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Tips open once Unhooked is on the App Store. Thank you for wanting to help.")
+        }
+    }
+
+    /// One button per tip, smallest first, with Apple's price in the person's own currency.
+    private var tipButtons: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Leave a tip")
+                .font(.headline)
+            Text("A one-off tip through Apple. It unlocks nothing: Unhooked is the same for everyone.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            ForEach(Array(tips.products.enumerated()), id: \.element.id) { index, product in
+                Button {
+                    Task { await tips.buy(product) }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: Self.tipSymbols[min(index, Self.tipSymbols.count - 1)])
+                            .frame(width: 22)
+                            .accessibilityHidden(true)
+                        Text(product.displayName.isEmpty ? TipJar.fallbackName(product.id) : product.displayName)
+                        Spacer()
+                        if tips.status == .buying(product.id) {
+                            ProgressView()
+                        } else {
+                            Text(product.displayPrice)
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .tint(.pink)
+                .disabled(isBuying)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private static let tipSymbols = ["cup.and.saucer.fill", "takeoutbag.and.cup.and.straw.fill", "fork.knife", "gift.fill"]
+
+    private var isBuying: Bool {
+        if case .buying = tips.status { return true }
+        return false
+    }
+
+    private var tipAlertShown: Binding<Bool> {
+        Binding(
+            get: {
+                switch tips.status {
+                case .thanks, .pending, .failed: return true
+                default: return false
+                }
+            },
+            set: { if !$0 { tips.status = .idle } }
+        )
+    }
+
+    private var tipAlertTitle: String {
+        switch tips.status {
+        case .thanks: return "Thank you!"
+        case .pending: return "Waiting for approval"
+        case .failed: return "Tip not sent"
+        default: return ""
+        }
+    }
+
+    private var tipAlertMessage: String {
+        switch tips.status {
+        case .thanks: return "Your tip means a lot. It helps keep Unhooked free and working as Instagram changes."
+        case .pending: return "The tip needs approval first (for example Ask to Buy). It goes through once approved."
+        case .failed(let message): return message
+        default: return ""
         }
     }
 
