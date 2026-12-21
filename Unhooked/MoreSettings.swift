@@ -225,6 +225,8 @@ private struct AboutRow: View {
 /// Settings > About. What the app is, what changed, and how to reach its maker.
 /// The contact rows come from AppInfo and stay hidden until they are filled in there.
 struct AboutView: View {
+    @ObservedObject private var tips = TipJar.shared
+
     var body: some View {
         Form {
             Section {
@@ -247,6 +249,12 @@ struct AboutView: View {
                         Text(AppInfo.madeBy)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+                    if tips.isSupporter {
+                        Text("And now supported by you. Thank you for tipping \(tips.totalText)!")
+                            .font(.footnote)
+                            .foregroundStyle(.pink)
+                            .multilineTextAlignment(.center)
                     }
                 }
                 .frame(maxWidth: .infinity)

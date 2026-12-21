@@ -10,8 +10,9 @@ struct HelpSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path: [String] = {
         #if DEBUG
-        // Testing aid: "-helpPage login|why|safety|support" opens Help on that page.
-        if let page = UserDefaults.standard.string(forKey: "helpPage") { return [page] }
+        // Testing aid: "-helpPage login|why|safety|support|about" opens Help on that page;
+        // "support,notes" goes one step further, to the saved thank-you notes.
+        if let page = UserDefaults.standard.string(forKey: "helpPage") { return page.components(separatedBy: ",") }
         #endif
         return []
     }()
@@ -25,6 +26,8 @@ struct HelpSheet: View {
                     case "why": WhyHereView()
                     case "autofill": AutoFillGuideView()
                     case "support": SupportView()
+                    case "about": AboutView()
+                    case "notes": TipNotesView()
                     default: DataSafetyView()
                     }
                 }

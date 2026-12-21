@@ -140,6 +140,7 @@ struct SettingsLink<Destination: View>: View {
 /// with the one switch people flip most (Messages only) kept at hand.
 struct SettingsView: View {
     @ObservedObject var model: WebModel
+    @ObservedObject private var tips = TipJar.shared
     @Environment(\.dismiss) private var dismiss
     private let store = RuleStore.shared
     @State private var askReset = false
@@ -147,6 +148,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Section {
                     SettingsLink(title: "Feed", symbol: "rectangle.stack.fill", color: .blue,
@@ -226,13 +228,21 @@ struct SettingsView: View {
                     } label: {
                         HStack(spacing: 12) {
                             SettingsIcon(symbol: "heart.fill", color: .pink)
-                            Text("Support Unhooked")
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.pink)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Support Unhooked")
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(.pink)
+                                if tips.isSupporter {
+                                    Text("Thank you for supporting!")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
                     .listRowBackground(Color.pink.opacity(0.13))
                 }
+                .id("support")
 
                 Section {
                     Button("Show the intro again") {
@@ -275,6 +285,17 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            #if DEBUG
+            .onAppear {
+                // Screenshot probes: -settingsScroll support
+                if UserDefaults.standard.string(forKey: "settingsScroll") == "support" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        proxy.scrollTo("support", anchor: .center)
+                    }
+                }
+            }
+            #endif
             }
         }
     }

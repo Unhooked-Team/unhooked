@@ -3,63 +3,78 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "0.99",
+      "displayPrice": "2.00",
       "familyShareable": false,
       "internalID": "6900000001",
       "localizations": [
         {
-          "description": "A small thank-you for Unhooked.",
-          "displayName": "Small tip",
+          "description": "A coffee for Unhooked. Thank you!",
+          "displayName": "Coffee",
           "locale": "en_US"
         }
       ],
       "productID": "com.unhookedteam.unhooked.tip.small",
-      "referenceName": "Small tip",
+      "referenceName": "Coffee",
       "type": "Consumable"
     },
     {
-      "displayPrice": "2.99",
+      "displayPrice": "5.00",
       "familyShareable": false,
       "internalID": "6900000002",
       "localizations": [
         {
-          "description": "A kind thank-you for Unhooked.",
-          "displayName": "Kind tip",
+          "description": "A takeaway for Unhooked. Thank you!",
+          "displayName": "Takeaway",
           "locale": "en_US"
         }
       ],
       "productID": "com.unhookedteam.unhooked.tip.medium",
-      "referenceName": "Kind tip",
+      "referenceName": "Takeaway",
       "type": "Consumable"
     },
     {
-      "displayPrice": "4.99",
+      "displayPrice": "10.00",
       "familyShareable": false,
       "internalID": "6900000003",
       "localizations": [
         {
-          "description": "A big thank-you for Unhooked.",
-          "displayName": "Big tip",
+          "description": "A dinner for Unhooked. Thank you!",
+          "displayName": "Dinner",
           "locale": "en_US"
         }
       ],
       "productID": "com.unhookedteam.unhooked.tip.large",
-      "referenceName": "Big tip",
+      "referenceName": "Dinner",
       "type": "Consumable"
     },
     {
-      "displayPrice": "9.99",
+      "displayPrice": "20.00",
       "familyShareable": false,
       "internalID": "6900000004",
       "localizations": [
         {
-          "description": "A huge thank-you for Unhooked.",
-          "displayName": "Huge tip",
+          "description": "A gift for Unhooked. Thank you!",
+          "displayName": "Gift",
           "locale": "en_US"
         }
       ],
       "productID": "com.unhookedteam.unhooked.tip.huge",
-      "referenceName": "Huge tip",
+      "referenceName": "Gift",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "50.00",
+      "familyShareable": false,
+      "internalID": "6900000005",
+      "localizations": [
+        {
+          "description": "A legendary tip for Unhooked.",
+          "displayName": "Legend",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.unhookedteam.unhooked.tip.legend",
+      "referenceName": "Legend",
       "type": "Consumable"
     }
   ],

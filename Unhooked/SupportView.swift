@@ -7,8 +7,8 @@ struct SupportView: View {
     @State private var comingSoon = false
     @ObservedObject private var tips = TipJar.shared
     private var inAppTipsReady: Bool { !tips.products.isEmpty }
-    private var websiteReady: Bool { !AppInfo.supportURL.isEmpty }
-    private var anyPaidWay: Bool { websiteReady || inAppTipsReady }
+    // No link to a website tip page here: Apple wants tips inside the app to go through in-app purchase (3.1.1).
+    private var anyPaidWay: Bool { inAppTipsReady }
 
     var body: some View {
         ScrollView {
@@ -24,6 +24,9 @@ struct SupportView: View {
                     .font(.title2.weight(.bold))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+                if tips.isSupporter {
+                    SupporterCard()
+                }
                 Text("Unhooked is a free, open-source project made by me, an engineering student. All of its code is public, so anyone can check exactly what it does.")
                     .foregroundStyle(.secondary)
                 Text("It will stay free for everyone. No paywall, no premium version, no ads. That part will never change.")
@@ -41,27 +44,8 @@ struct SupportView: View {
 
                 if anyPaidWay {
                 VStack(spacing: 10) {
-                    if websiteReady {
-                    Button {
-                        open(AppInfo.supportURL)
-                    } label: {
-                        Label("Support on our website", systemImage: "heart.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.pink)
-                    }
                     if inAppTipsReady {
                         tipButtons
-                    }
-                    if websiteReady && inAppTipsReady {
-                    Text("Completely optional. Apple keeps 15% of tips made in the app, so the website gets more of it to Unhooked.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
                     }
                 }
                 }
@@ -79,6 +63,7 @@ struct SupportView: View {
         .navigationTitle("Support Unhooked")
         .navigationBarTitleDisplayMode(.inline)
         .task { await tips.load() }
+        .tipThanks($tips.thanks)
         .alert(tipAlertTitle, isPresented: tipAlertShown) {
             Button("OK", role: .cancel) { tips.status = .idle }
         } message: {
@@ -129,7 +114,7 @@ struct SupportView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private static let tipSymbols = ["cup.and.saucer.fill", "takeoutbag.and.cup.and.straw.fill", "fork.knife", "gift.fill"]
+    private static let tipSymbols = ["cup.and.saucer.fill", "takeoutbag.and.cup.and.straw.fill", "fork.knife", "gift.fill", "trophy.fill"]
 
     private var isBuying: Bool {
         if case .buying = tips.status { return true }
@@ -140,7 +125,7 @@ struct SupportView: View {
         Binding(
             get: {
                 switch tips.status {
-                case .thanks, .pending, .failed: return true
+                case .pending, .failed: return true
                 default: return false
                 }
             },
@@ -150,7 +135,6 @@ struct SupportView: View {
 
     private var tipAlertTitle: String {
         switch tips.status {
-        case .thanks: return "Thank you!"
         case .pending: return "Waiting for approval"
         case .failed: return "Tip not sent"
         default: return ""
@@ -159,7 +143,6 @@ struct SupportView: View {
 
     private var tipAlertMessage: String {
         switch tips.status {
-        case .thanks: return "Your tip means a lot. It helps keep Unhooked free and working as Instagram changes."
         case .pending: return "The tip needs approval first (for example Ask to Buy). It goes through once approved."
         case .failed(let message): return message
         default: return ""
