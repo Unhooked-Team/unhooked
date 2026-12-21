@@ -69,6 +69,40 @@ final class TipJar: ObservableObject {
             for await result in StoreKit.Transaction.unfinished {
                 await handle(result, fromBuy: false)
             }
+            await restore()
+        }
+    }
+
+    /// Brings back tips made before a reinstall or on another iPhone with the same Apple ID, and
+    /// drops any that Apple refunded. Apple keeps finished tips in the history because Info.plist
+    /// sets SKIncludeConsumableInAppPurchaseHistory (iOS 18 and later; on iOS 17 only refunds show).
+    /// Quiet: restored tips don't show a thank-you again.
+    private func restore() async {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "tipHistory") != nil { return }
+        #endif
+        var changed = false
+        for await result in StoreKit.Transaction.all {
+            guard case .verified(let transaction) = result,
+                  Self.productIDs.contains(transaction.productID) else { continue }
+            if transaction.revocationDate != nil {
+                if history.contains(where: { $0.transactionID == transaction.id }) {
+                    history.removeAll { $0.transactionID == transaction.id }
+                    changed = true
+                }
+            } else if !history.contains(where: { $0.transactionID == transaction.id }) {
+                history.append(Record(
+                    transactionID: transaction.id,
+                    productID: transaction.productID,
+                    date: transaction.purchaseDate,
+                    amount: transaction.price ?? Decimal(Self.euroValue[transaction.productID] ?? 0),
+                    currencyCode: transaction.price == nil ? "EUR" : (transaction.currency?.identifier ?? "EUR")))
+                changed = true
+            }
+        }
+        if changed {
+            history.sort { $0.date < $1.date }
+            store()
         }
     }
 
@@ -107,7 +141,14 @@ final class TipJar: ObservableObject {
         case .verified(let transaction):
             // A tip gives nothing to unlock, so the job is to tell Apple it's done and say thank you.
             await transaction.finish()
-            guard transaction.revocationDate == nil, Self.productIDs.contains(transaction.productID) else {
+            guard Self.productIDs.contains(transaction.productID) else {
+                if fromBuy { status = .idle }
+                return
+            }
+            // Refunded by Apple: the tip no longer counts, so it leaves the history (and with it
+            // the supporter card, the rings, the About total and the tip count).
+            if transaction.revocationDate != nil {
+                remove(transaction.id)
                 if fromBuy { status = .idle }
                 return
             }
@@ -118,9 +159,11 @@ final class TipJar: ObservableObject {
                 amount: transaction.price ?? product?.price ?? 0,
                 currencyCode: transaction.currency?.identifier
                     ?? product?.priceFormatStyle.currencyCode ?? "EUR")
-            save(record)
+            let isNew = save(record)
             status = .idle
-            thanks = record
+            // iOS can hand over the same tip again (after a crash, or on the next launch): only a
+            // tip seen for the first time gets the thank-you.
+            if isNew || fromBuy { thanks = record }
         case .unverified:
             if fromBuy {
                 status = .failed("Apple couldn't confirm the tip. If you were charged, Apple will refund it.")
@@ -128,9 +171,23 @@ final class TipJar: ObservableObject {
         }
     }
 
-    private func save(_ record: Record) {
-        guard !history.contains(where: { $0.transactionID == record.transactionID }) else { return }
+    /// Adds the tip once. Returns false if it was already there.
+    @discardableResult
+    private func save(_ record: Record) -> Bool {
+        guard !history.contains(where: { $0.transactionID == record.transactionID }) else { return false }
         history.append(record)
+        store()
+        return true
+    }
+
+    private func remove(_ transactionID: UInt64) {
+        guard history.contains(where: { $0.transactionID == transactionID }) else { return }
+        history.removeAll { $0.transactionID == transactionID }
+        if thanks?.transactionID == transactionID { thanks = nil }
+        store()
+    }
+
+    private func store() {
         if let data = try? JSONEncoder().encode(history) {
             UserDefaults.standard.set(data, forKey: Self.historyKey)
         }
@@ -147,21 +204,55 @@ final class TipJar: ObservableObject {
         return Self.money(total, code)
     }
 
-    /// Share of a year's €99 Apple fee that the tips roughly pay for, 0 to 1. Roughly 70% of a tip
-    /// reaches Unhooked once VAT and Apple's 15% are out (€0.70 of €1 in the Netherlands).
-    var yearShare: Double {
-        let total = history.reduce(0.0) { $0 + NSDecimalNumber(decimal: $1.amount).doubleValue }
-        return min(total * 0.7 / 99, 1)
-    }
+    /// What each tip is worth in euros, by product, so the months work out the same in every
+    /// currency (a tip paid in yen or rupees counts the same as the euro tip it stands for).
+    static let euroValue: [String: Double] = [
+        productIDs[0]: 2, productIDs[1]: 5, productIDs[2]: 10, productIDs[3]: 20, productIDs[4]: 50,
+    ]
 
-    /// "about 2 months", "about 2 weeks", "a few days" of Unhooked on the App Store.
-    var coverText: String {
-        let days = yearShare * 365
+    /// Share of a year's €99 Apple fee that some euros of tips roughly pay for, 0 to 1. Roughly 70%
+    /// of a tip reaches Unhooked once VAT and Apple's 15% are out (€0.70 of €1 in the Netherlands).
+    static func share(euros: Double) -> Double { euros * 0.7 / 99 }
+
+    /// "1 year, 3 months", "2 months", "2 weeks", "5 days" for a share of the year.
+    static func cover(_ share: Double) -> String {
+        if share >= 1 {
+            var years = Int(share)
+            var months = Int(((share - Double(years)) * 12).rounded())
+            if months == 12 { years += 1; months = 0 }
+            let y = years == 1 ? "1 year" : "\(years) years"
+            if months == 0 { return y }
+            return y + ", " + (months == 1 ? "1 month" : "\(months) months")
+        }
+        let days = share * 365
         if days >= 45 { return "\(Int((days / 30.4).rounded())) months" }
         if days >= 25 { return "1 month" }
-        if days >= 10 { return "\(Int((days / 7).rounded())) weeks" }
-        return "\(max(1, Int(days.rounded()))) days"
+        if days >= 10 {
+            let weeks = Int((days / 7).rounded())
+            return weeks == 1 ? "1 week" : "\(weeks) weeks"
+        }
+        let d = max(1, Int(days.rounded()))
+        return d == 1 ? "1 day" : "\(d) days"
     }
+
+    static func euros(_ record: Record) -> Double {
+        euroValue[record.productID] ?? NSDecimalNumber(decimal: record.amount).doubleValue
+    }
+
+    /// All tips on this iPhone together.
+    var yearShare: Double { Self.share(euros: history.reduce(0.0) { $0 + Self.euros($1) }) }
+    var coverText: String { Self.cover(yearShare) }
+
+    /// Which tip this was on this iPhone: 1 for the first, 2 for the second, and so on.
+    func number(of record: Record) -> Int {
+        let sorted = history.sorted { $0.date < $1.date }
+        if let i = sorted.firstIndex(where: { $0.transactionID == record.transactionID }) { return i + 1 }
+        return history.count + 1
+    }
+
+    /// One tip on its own.
+    static func share(of record: Record) -> Double { share(euros: euros(record)) }
+    static func coverText(of record: Record) -> String { cover(share(of: record)) }
 
     nonisolated static func money(_ amount: Decimal, _ code: String) -> String {
         amount.formatted(.currency(code: code).precision(.fractionLength(0...2)))
@@ -190,6 +281,18 @@ final class TipJar: ObservableObject {
                 Record(transactionID: 2, productID: Self.productIDs[1], date: now.addingTimeInterval(-86400 * 6), amount: 5, currencyCode: "EUR"),
                 Record(transactionID: 3, productID: Self.productIDs[3], date: now.addingTimeInterval(-3600), amount: 20, currencyCode: "EUR"),
             ]
+        } else if defaults.string(forKey: "tipHistory") == "one" {
+            history = [Record(transactionID: 1, productID: Self.productIDs[0], date: Date().addingTimeInterval(-86400 * 9), amount: 2, currencyCode: "EUR")]
+        } else if let kind = defaults.string(forKey: "tipHistory"), ["big", "bigger", "years"].contains(kind) {
+            let now = Date()
+            let amounts = kind == "big" ? [2, 5, 20, 50, 50, 50, 50]
+                : kind == "bigger" ? [2, 5, 20, 50, 50, 50, 50, 50, 50, 50]
+                : [2, 5, 20] + Array(repeating: 50, count: 20)
+            history = amounts.enumerated().map { i, euros in
+                let index = [2: 0, 5: 1, 20: 3, 50: 4][euros] ?? 0
+                return Record(transactionID: UInt64(i + 1), productID: Self.productIDs[index],
+                              date: now.addingTimeInterval(-86400 * Double(200 - i * 8)), amount: Decimal(euros), currencyCode: "EUR")
+            }
         } else if defaults.string(forKey: "tipHistory") == "none" {
             history = []
         }
@@ -197,7 +300,7 @@ final class TipJar: ObservableObject {
            let id = Self.productIDs.first(where: { $0.hasSuffix("." + which) }) {
             let prices: [String: Decimal] = ["small": 2, "medium": 5, "large": 10, "huge": 20, "legend": 50]
             let record = Record(transactionID: 99, productID: id, date: Date(), amount: prices[which] ?? 0, currencyCode: "EUR")
-            if !history.contains(where: { $0.productID == id }) { history.append(record) }
+            history.append(record)
             thanks = record
         }
     }

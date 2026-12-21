@@ -313,6 +313,9 @@ enum GuardScript {
         // is over it, so lines wrap early. Here that room gives way, and a bubble may use 85% of the row.
         lines.push('[role="group"] div:has(> [role="article"]) > div:not([role="article"]) { flex-shrink: 10 !important; min-width: 0 !important; }');
         lines.push('[role="group"] [role="article"] { max-width: 90% !important; flex-shrink: 0 !important; }');
+        // The column for the other person's little picture: 35 points on the website, 40 in the app, so
+        // their bubbles start 56 points from the screen's edge like the app's, not 51 (W's phone, 21 Dec).
+        lines.push('[role="group"] > div > div > div:first-child:not(:has([role="article"])):has(+ div [role="article"]) { width: 40px !important; min-width: 40px !important; flex: 0 0 40px !important; }');
         // Reels and posts sent in a chat, as in the app (measured against it on W's phone, 11 Dec 2026):
         // a 160 by 284 point card (the website draws 200 by 356), a small header, a big play button in
         // the middle, and a round share button beside the card (see markShareCards).
@@ -325,6 +328,7 @@ enum GuardScript {
         lines.push('[data-unhooked-sc-av] { width: 22px !important; height: 22px !important; min-width: 22px !important; }');
         lines.push('[data-unhooked-sc-frame] svg[aria-label="Clip"] { width: 20px !important; height: 20px !important; }');
         lines.push('[data-unhooked-sc-art] { position: relative !important; }');
+        lines.push('[data-unhooked-sc-tight] { margin-top: -3px !important; }');
         lines.push('[data-unhooked-sc-share] { position: absolute; top: 50%; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%;' +
           ' background: rgb(239, 239, 239); color: rgb(0, 0, 0); display: flex; align-items: center; justify-content: center; z-index: 3; cursor: pointer; }');
         lines.push('html.__fb-dark-mode [data-unhooked-sc-share] { background: rgb(38, 38, 38); color: rgb(245, 245, 245); }');
@@ -1065,6 +1069,20 @@ enum GuardScript {
           share.innerHTML = shareIcon;
           share.addEventListener('click', forwardMessage, true);
           if (!article.querySelector('[data-unhooked-sc-share]')) article.appendChild(share);
+        }
+        // Two Reels sent one after the other sit 3 points apart, as in the app (the website leaves 10:
+        // 4 above and below each card's row and 2 between the blocks). The row of the second card moves
+        // up 7 points. Only when nothing sits between the two cards.
+        var arts = document.querySelectorAll('[data-unhooked-sc-art]');
+        for (var t = 0; t < arts.length; t++) {
+          var cardRow = arts[t].parentElement && arts[t].parentElement.parentElement;
+          if (!cardRow) continue;
+          var above = t > 0 ? arts[t - 1].getBoundingClientRect() : null;
+          var space = above ? arts[t].getBoundingClientRect().top - above.bottom : -1;
+          var tight = space >= 0 && space <= 12;
+          if (tight !== cardRow.hasAttribute('data-unhooked-sc-tight')) {
+            if (tight) cardRow.setAttribute('data-unhooked-sc-tight', ''); else cardRow.removeAttribute('data-unhooked-sc-tight');
+          }
         }
       }
       function forwardMessage(event) {
